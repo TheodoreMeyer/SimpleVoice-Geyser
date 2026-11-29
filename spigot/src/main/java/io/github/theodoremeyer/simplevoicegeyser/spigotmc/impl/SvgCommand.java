@@ -52,10 +52,12 @@ public class SvgCommand implements CommandExecutor, TabCompleter {
         // Parse args into CommandArgs
         CommandArgs parsedArgs = parseArgs(new CommandArgs(sub, sender), sub, args);
 
-        //Do a notification for passwords
-        if (!sendPasswordSecurityWarning(parsedArgs)) return true;
+        if (mayRunPasswordCommand(parsedArgs)) {
+            return SvgCore.getCommand().execute(parsedArgs);
+        }
 
-        return SvgCore.getCommand().execute(parsedArgs);
+        // command handled by mayRunPasswordCommand
+        return true;
     }
 
     /**
@@ -93,35 +95,31 @@ public class SvgCommand implements CommandExecutor, TabCompleter {
         return out;
     }
 
-    //Password Security
-    //TODO: Figure out how to hide the pswd command args from console.
-    public boolean sendPasswordSecurityWarning(CommandArgs args) {
-
+    /**
+     * Require 'confirm' before /svg pswd with a typed password runs
+     * @param args args passed by executor
+     * @return if the command may run, false after warning the player to confirm
+     */
+    private boolean mayRunPasswordCommand(CommandArgs args) {
         if (!args.sub().equalsIgnoreCase("pswd") || !(args.getSender() instanceof SvgPlayer p)) return true;
 
-        if (args.get("password") == null) {
-            if (GeyserHook.isEnabled()) {
-                if (Boolean.TRUE.equals(GeyserHook.isBedrock(p.getUniqueId()))) {
-                    GeyserHook.getFormHandler().setPassword(p);
-                }
-            }
+        // No password typed: nothing to warn about. PswdCommand opens the Bedrock form or prints usage.
+        if (args.get("password") == null) return true;
+
+        //TODO: do not print password to console and drop warning (issues 78 and 84)
+        String warning = "WARNING: Passwords entered through this command may appear in console/logs.";
+        if (Boolean.TRUE.equals(GeyserHook.isBedrock(p.getUniqueId()))) {
+            warning += " For safer setup, use /svg pswd without arguments to open a form.";
         }
-
-        Sender sender = args.getSender();
-
-        sender.sendMessage(
-                SvgCore.getPrefix() +
-                "WARNING: Passwords entered through this command may appear in console/logs. For safer setup, " +
-                        "use /svg pswd without arguments if you are bedrock."
-        );
+        p.sendMessage(SvgCore.getPrefix() + warning);
 
         if (!args.has("confirm")) {
-            p.sendMessage("Please add 'confirm' to the end of the command to confirm this command execution.");
+            p.sendMessage(SvgCore.getPrefix() +
+                    "Please add 'confirm' to the end of the command to confirm this command execution.");
             return false;
         }
 
         return true;
-
     }
 
     //---------------
