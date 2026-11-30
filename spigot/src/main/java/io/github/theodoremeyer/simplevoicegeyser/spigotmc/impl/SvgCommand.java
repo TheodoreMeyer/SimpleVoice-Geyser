@@ -67,11 +67,16 @@ public class SvgCommand implements CommandExecutor, TabCompleter {
 
         switch (sub) {
             case "pswd" -> {
-                if (args.length >= 2) {
-                    out.put("password", args[1]);
-                    if (args.length >= 3) {
-                        out.put("confirm", args[2]);
-                    }
+                if (args.length < 2) {
+                    break;
+                }
+
+                boolean hasConfirmation = args.length >= 3 && args[args.length - 1].equalsIgnoreCase("confirm");
+                int passwordEnd = hasConfirmation ? args.length - 1 : args.length;
+                // Spaces are allowed anywhere in the password, including at either end, to match Velocity
+                out.put("password", String.join(" ", Arrays.copyOfRange(args, 1, passwordEnd)));
+                if (hasConfirmation) {
+                    out.put("confirm", true);
                 }
             }
 
