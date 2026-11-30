@@ -36,8 +36,7 @@ class FileManager {
      * do not fail with {@code update_required} against a stale disk copy.
      */
     private static final Set<String> ALWAYS_OVERWRITE = Set.of(
-            "index.html",
-            "legacy.html"
+            "index.html"
     );
 
     /**

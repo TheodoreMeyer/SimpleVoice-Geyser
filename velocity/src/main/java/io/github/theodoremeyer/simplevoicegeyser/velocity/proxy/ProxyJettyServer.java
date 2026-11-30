@@ -101,8 +101,10 @@ public final class ProxyJettyServer {
         context.setContextPath("/");
         server.setHandler(context);
 
-        context.addServlet(new ServletHolder(new ResourceServlet()), "/*");
         context.addServlet(new ServletHolder(new PlayerStateServlet(plugin)), "/api/player-state");
+        context.addServlet(new ServletHolder(new ProxyWebConfigServlet(plugin)), "/svg-web-config.json");
+        context.addServlet(new ServletHolder(new ProxyContributorsServlet(plugin)), "/svg-contributors.json");
+        context.addServlet(new ServletHolder(new ResourceServlet()), "/*");
 
         JettyWebSocketServletContainerInitializer.configure(context, (servletContext, wsContainer) -> {
             wsContainer.addMapping("/ws", (req, resp) -> new ProxyWebSocket(plugin));

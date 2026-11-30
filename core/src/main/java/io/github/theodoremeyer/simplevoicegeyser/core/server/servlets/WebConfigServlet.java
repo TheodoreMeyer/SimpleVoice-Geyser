@@ -1,6 +1,7 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.server.servlets;
 
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
+import io.github.theodoremeyer.simplevoicegeyser.core.geyser.GeyserHook;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -49,14 +50,15 @@ public final class WebConfigServlet extends HttpServlet {
 
         String defaultTheme = SvgCore.getConfig().WEB_DEFAULT_THEME.get();
         if (defaultTheme == null || defaultTheme.isBlank()) {
-            defaultTheme = "dark";
+            defaultTheme = "light";
         } else {
             defaultTheme = defaultTheme.trim().toLowerCase();
             if (!"light".equals(defaultTheme) && !"dark".equals(defaultTheme)) {
-                defaultTheme = "dark";
+                defaultTheme = "light";
             }
         }
         json.put("defaultTheme", defaultTheme);
+        json.put("floodgateUsernamePrefix", GeyserHook.getFloodgateUsernamePrefix());
 
         byte[] body = json.toString().getBytes(StandardCharsets.UTF_8);
         resp.setStatus(HttpServletResponse.SC_OK);

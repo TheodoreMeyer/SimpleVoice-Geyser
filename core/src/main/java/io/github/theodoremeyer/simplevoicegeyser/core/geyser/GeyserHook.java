@@ -49,6 +49,24 @@ public final class GeyserHook {
     }
 
     /**
+     * Floodgate username prefix from Floodgate's config (default {@code "."}).
+     * Returns {@code "."} when Floodgate is not loaded so callers can still strip the common case.
+     *
+     * @return non-null prefix (may be empty if Floodgate disabled the prefix)
+     */
+    public static String getFloodgateUsernamePrefix() {
+        if (!isFloodgate()) {
+            return ".";
+        }
+        try {
+            String prefix = FloodgateApi.getInstance().getPlayerPrefix();
+            return prefix != null ? prefix : ".";
+        } catch (Throwable ignored) {
+            return ".";
+        }
+    }
+
+    /**
      * is the Player Bedrock
      * @param uuid the player's uuid
      * @return whether the player is bedrock

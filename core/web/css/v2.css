@@ -8,7 +8,7 @@
 }
 
 /*
- * Theme tokens — default = dark (matches client.web.default-theme).
+ * Theme tokens — default = light (matches client.web.default-theme).
  * Light overrides via html[data-theme="light"].
  *
  * --color1..6 keep Minecraft button/bevel roles.
@@ -287,13 +287,30 @@ html[data-theme="light"] {
 .mcCheckboxStyle input:checked + .mcCheckboxStyleInner {
     background-color: var(--color5);
 }
+.mcCheckboxStyle input:checked + .mcCheckboxStyleInner::after {
+    /* Clear checkmark so checked vs unchecked is obvious */
+    content: "";
+    position: absolute;
+    left: 12px;
+    top: 6px;
+    width: 10px;
+    height: 20px;
+    border: solid var(--color1);
+    border-width: 0 4px 4px 0;
+    transform: rotate(45deg);
+    box-sizing: border-box;
+    pointer-events: none;
+}
 .mcCheckboxStyle:hover .mcCheckboxStyleInner {
     background-color: var(--select-color1);
 }
 .mcCheckboxStyle .mcCheckboxStyleInner {
+    position: relative;
     height: 40px;
     width: 40px;
     box-shadow: inset -2px -4px var(--color3), inset 2px 2px var(--color4);
+    border: 2px solid var(--color1);
+    box-sizing: border-box;
 }
 .mcCheckboxStyle input {
     appearance: none;
@@ -955,7 +972,7 @@ body.connected .mainContainer {
     bottom: 0;
     width: 0%;
     background: #55c233;
-    transition: width 60ms linear;
+    transition: width 40ms linear, background-color 80ms ease;
 }
 .vad-threshold-marker {
     position: absolute;
@@ -1388,6 +1405,22 @@ body.connected .mainContainer {
     flex: 0 0 auto;
     background: var(--surface);
 }
+/* Pre-connect login: slightly larger than the compact connected controls */
+body:not(.connected) .joinSec {
+    padding: 22px 22px 18px 22px;
+}
+body:not(.connected) .joinSec .mcTextboxStyle,
+body:not(.connected) .joinSec .mcButtonStyle {
+    height: 50px;
+}
+body:not(.connected) .joinSec .mcButtonStyle .mcButtonStyleInner {
+    padding: 0 12px 6px 12px;
+    font-size: 1.05em;
+}
+body:not(.connected) .joinSec .joinDeviceBtn {
+    min-height: 50px;
+    font-size: 1.02em;
+}
 .joinHero {
     display: flex;
     flex-flow: column;
@@ -1407,6 +1440,9 @@ body.connected .mainContainer {
     word-break: break-word;
     max-width: 100%;
 }
+body:not(.connected) .serverNameDisplay {
+    font-size: 1.7em;
+}
 .serverTaglineDisplay {
     margin: 0;
     font-size: 0.85em;
@@ -1416,10 +1452,19 @@ body.connected .mainContainer {
     word-break: break-word;
     max-width: 100%;
 }
+body:not(.connected) .serverTaglineDisplay {
+    font-size: 0.95em;
+}
 .joinLabel {
     margin: 4px 0 0 0;
     font-size: 1em;
     color: var(--text-on-surface);
+}
+body:not(.connected) .joinLabel {
+    font-size: 1.2em;
+}
+body:not(.connected) .joinFormLabel {
+    font-size: 1.08em;
 }
 .pendingJoinPanel {
     display: none;
@@ -1505,6 +1550,42 @@ body.pending-minecraft-join .statusLabel {
     width: 100%;
     box-sizing: border-box;
     min-height: 40px;
+}
+body:not(.connected) .usernameInput,
+body:not(.connected) .passwordInput {
+    min-height: 50px;
+    font-size: 1.05em;
+}
+.passwordFieldRow {
+    display: flex;
+    flex-flow: row;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+    box-sizing: border-box;
+}
+.passwordFieldRow .svcFieldInput,
+.passwordFieldRow .passwordInput {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.passwordRevealBtn {
+    flex: 0 0 auto;
+    min-width: 72px;
+    height: 40px;
+    padding: 0 10px;
+    box-sizing: border-box;
+}
+.passwordFieldRow .mcTextboxStyle {
+    height: 40px;
+}
+body:not(.connected) .joinSec .passwordRevealBtn,
+body:not(.connected) .joinSec .passwordFieldRow .mcTextboxStyle {
+    height: 50px;
+}
+.passwordRevealBtn .mcButtonStyleInner {
+    padding: 0 8px 4px 8px;
+    font-size: 0.95em;
 }
 .micSelect, .speakerSelect {
     width: 100%;

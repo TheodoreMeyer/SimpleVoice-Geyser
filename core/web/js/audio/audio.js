@@ -3,8 +3,9 @@ import {Logger} from "../utils/logger.js";
 export class SvgAudio {
 
     static MIC_HOLD_MS = 120;
-    static DEFAULT_VAD_START = 0.00008;
-    static DEFAULT_VAD_STOP = 0.00004;
+    /** Mid-slider start threshold: rejects soft ambient noise without swallowing quiet speech. */
+    static DEFAULT_VAD_START = 0.00014;
+    static DEFAULT_VAD_STOP = 0.00007;
     static DEFAULT_INPUT_GAIN = 1.0;
     /**
      * Max software mic boost (~+24 dB), matching Simple Voice Chat's microphone gain range.
@@ -13,8 +14,8 @@ export class SvgAudio {
     static MAX_INPUT_GAIN = 16.0;
     /** Minimum linear gain (0 dB = unity). */
     static MIN_INPUT_GAIN = 1.0;
-    /** Throttle energy UI updates (~5/s assuming ~375 mic messages/sec). */
-    static ENERGY_UPDATE_EVERY = 75;
+    /** Throttle energy UI updates (~20/s assuming ~375 mic messages/sec). */
+    static ENERGY_UPDATE_EVERY = 20;
 
     audioContext;
 

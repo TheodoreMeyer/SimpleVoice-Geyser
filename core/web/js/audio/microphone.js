@@ -8,9 +8,9 @@ class Microphone extends AudioWorkletProcessor {
         this._frameSpeech = false;
         this._frameStart = 0;
 
-        // Defaults match previous hardcoded VAD thresholds
-        this._startThreshold = 0.00008;
-        this._stopThreshold = 0.00004;
+        // Defaults match SvgAudio.DEFAULT_VAD_* (mid-slider)
+        this._startThreshold = 0.00014;
+        this._stopThreshold = 0.00007;
         // Amplitude boost is applied by an AudioContext GainNode before this worklet.
         // Keep a residual multiplier (default 1) for compatibility / soft-limit only.
         this._inputGain = 1.0;
@@ -51,7 +51,7 @@ class Microphone extends AudioWorkletProcessor {
         const energy = sum / scratch.length;
 
         // ---- 2) VAD thresholds (hysteresis) ----
-        const HANGOVER_FRAMES = 18; // ~31.5 ms @ 128 frames
+        const HANGOVER_FRAMES = 24; // ~42 ms @ 128 frames — fewer mid-word dropouts
 
         // ---- 3) Hangover-based VAD ----
         if (energy > this._startThreshold) {

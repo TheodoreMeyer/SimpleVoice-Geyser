@@ -1,5 +1,6 @@
 import { initContributorsShowcase } from "./contributors.js";
 import { initPlayerIdentity, hidePlayerIdentity } from "./player-identity.js";
+import { setFloodgateUsernamePrefix } from "./skin-url.js";
 import { initTheme } from "./theme.js";
 import { SvgBuilder } from "./utils/builder.js";
 import { SvgLang } from "./utils/lang.js";
@@ -18,6 +19,7 @@ try {
 }
 
 await SvgLang.loadWebConfig();
+setFloodgateUsernamePrefix(SvgLang.webBranding.floodgateUsernamePrefix);
 SvgLang.detectLanguage();
 SvgLang.applyBranding();
 initTheme(SvgLang.webBranding);

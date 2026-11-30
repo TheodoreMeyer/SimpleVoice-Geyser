@@ -28,6 +28,8 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 
 /**
  * Velocity plugin entry point for the SimpleVoice-Geyser proxy frontend.
@@ -60,6 +62,7 @@ public final class VelocityPlugin {
     private ProxyPasswordStore passwordStore;
     private ProxyJettyServer webServer;
     private GeyserForms geyserForms;
+    private ScheduledExecutorService scheduler;
 
     /**
      * Create the plugin container; dependencies are provided by Velocity's
@@ -91,6 +94,11 @@ public final class VelocityPlugin {
 
         this.configFile = new VelocityConfigFile(new File(dataDir, "config.json"));
         ensureProxyDefaults();
+        this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "svg-velocity-pending-join");
+            thread.setDaemon(true);
+            return thread;
+        });
         this.passwordStore = new ProxyPasswordStore(dataDir, logger);
         this.sessionManager = new ProxySessionManager(this);
 
@@ -174,6 +182,9 @@ public final class VelocityPlugin {
         } catch (Exception e) {
             logger.debug("[Proxy] Failed to stop web server", e);
         }
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+        }
     }
 
     /**
@@ -237,6 +248,72 @@ public final class VelocityPlugin {
 
     private int getTransferTimeoutSeconds() {
         return Math.max(1, configFile.getInt("proxy.transfer-timeout-seconds", 60));
+    }
+
+    /**
+     * Scheduler for pending-join polls (daemon single thread).
+     */
+    public ScheduledExecutorService getScheduler() {
+        return scheduler;
+    }
+
+    /**
+     * Seconds to wait after a valid web password for the player to appear on the proxy.
+     * Mirrors backend {@code client.vctimeout}.
+     */
+    public int getJoinTimeoutSeconds() {
+        return Math.max(1, configFile.getInt("proxy.join-timeout-seconds", 60));
+    }
+
+    public String getWebDefaultLanguage() {
+        String value = configFile.getString("web.default-language", "en");
+        return value == null || value.isBlank() ? "en" : value.trim().toLowerCase();
+    }
+
+    public String getWebServerName() {
+        String value = configFile.getString("web.server-name", "Simple Voice Chat");
+        return value == null || value.isBlank() ? "Simple Voice Chat" : value.trim();
+    }
+
+    public String getWebTagline() {
+        String value = configFile.getString("web.tagline", "");
+        return value == null ? "" : value.trim();
+    }
+
+    public String getWebDefaultTheme() {
+        String value = configFile.getString("web.default-theme", "light");
+        if (value == null) {
+            return "light";
+        }
+        value = value.trim().toLowerCase();
+        return "dark".equals(value) || "light".equals(value) ? value : "light";
+    }
+
+    public boolean isShowContributors() {
+        return configFile.getBoolean("web.show-contributors", true);
+    }
+
+    public String getContributorsRepo() {
+        String value = configFile.getString("web.contributors-repo", "TheodoreMeyer/SimpleVoice-Geyser");
+        return value == null || value.isBlank() ? "TheodoreMeyer/SimpleVoice-Geyser" : value.trim();
+    }
+
+    /**
+     * Floodgate username prefix when Floodgate is present on the proxy; otherwise {@code "."}.
+     */
+    public String getFloodgateUsernamePrefix() {
+        String configured = configFile.getString("web.floodgate-username-prefix", null);
+        if (configured != null) {
+            return configured;
+        }
+        try {
+            Class<?> api = Class.forName("org.geysermc.floodgate.api.FloodgateApi");
+            Object instance = api.getMethod("getInstance").invoke(null);
+            Object prefix = api.getMethod("getPlayerPrefix").invoke(instance);
+            return prefix != null ? String.valueOf(prefix) : ".";
+        } catch (Throwable ignored) {
+            return ".";
+        }
     }
 
     /**
@@ -328,6 +405,27 @@ public final class VelocityPlugin {
 
     private void ensureProxyDefaults() {
         configFile.migrateFromBundledDefaults("proxy");
+        if (!configFile.has("proxy.join-timeout-seconds")) {
+            configFile.set("proxy.join-timeout-seconds", 60);
+        }
+        if (!configFile.has("web.default-language")) {
+            configFile.set("web.default-language", "en");
+        }
+        if (!configFile.has("web.server-name")) {
+            configFile.set("web.server-name", "Simple Voice Chat");
+        }
+        if (!configFile.has("web.tagline")) {
+            configFile.set("web.tagline", "");
+        }
+        if (!configFile.has("web.default-theme")) {
+            configFile.set("web.default-theme", "light");
+        }
+        if (!configFile.has("web.show-contributors")) {
+            configFile.set("web.show-contributors", true);
+        }
+        if (!configFile.has("web.contributors-repo")) {
+            configFile.set("web.contributors-repo", "TheodoreMeyer/SimpleVoice-Geyser");
+        }
         configFile.save();
     }
 

@@ -10,12 +10,13 @@ This page outlines supported environments, tested versions, and known limitation
 
 ---
 
-## Current Release (0.1.5)
+## Current Release (toward 0.2.0)
 
 - **Paper, Purpur, Spigot:** Minecraft 1.20.1 through 26.3
+- **Folia:** Minecraft 1.21.x through 26.3 (**0.2.0+**)
 - **Fabric:** Minecraft 26.1 and newer, with Fabric API
 - **Velocity proxy plugin:** Velocity 4.x and Java 25
-- **Simple Voice Chat:** 2.6.x or newer (2.6.24 or newer on Minecraft 26.3)
+- **Simple Voice Chat:** 2.6.x or newer (2.6.24 or newer on Minecraft 26.3 / Folia)
 - **Geyser:** 2.10.1-SNAPSHOT or newer, **Floodgate:** 2.2.5-SNAPSHOT or newer
 - **Browsers:** Chrome and Firefox
 - **Svg-App:** 1.1.0 (Android 7.0 or newer)
@@ -61,21 +62,22 @@ Simple Voice Geyser uses a web-based client that relies on WebRTC. Browser suppo
 
 ---
 
-## Folia
+## Folia (0.2.0+)
 
-Folia support is **real region-threading support**, not only the `folia-supported` flag:
+Folia support ships in **Simple Voice Geyser 0.2.0 and newer**. It is **real region-threading support**, not only the `folia-supported` flag:
 
 * Player chat / messages / permission checks from Jetty run on the player's **EntityScheduler**
 * Spatial audio look-yaw is **cached on the entity thread** (never `Player#getLocation` from the audio executor)
 * Plugin declares `folia-supported: true` in `plugin.yml`
 * Compiles against Spigot API; Folia EntityScheduler is used at runtime via reflection (Spigot stays supported)
 
-| Version   | MC Version   | Voice Chat | Geyser           | Floodgate       | Status |
-|-----------|--------------|------------|------------------|-----------------|--------|
-| 0.1.4+ | **1.21.x–26.3** | 2.6.24+ | 2.10.1-SNAPSHOT+ (optional) | 2.2.5-SNAPSHOT+ (optional) | ✅ |
+| Version | MC Version | Voice Chat | Geyser | Floodgate | Status |
+|---------|------------|------------|--------|-----------|--------|
+| **0.2.0+** | **1.21.x–26.3** | 2.6.24+ | 2.10.1-SNAPSHOT+ (optional) | 2.2.5-SNAPSHOT+ (optional) | ✅ |
 
 ### Requirements
 
+* Simple Voice Geyser **0.2.0+**
 * Folia build matching your Minecraft version (**1.21.x through 26.3**)
 * Simple Voice Chat **2.6.24+** (includes Folia-related fixes)
 * Java **25+** for Minecraft 26.x Folia builds

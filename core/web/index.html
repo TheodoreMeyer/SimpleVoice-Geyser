@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta charset="UTF-8">
@@ -11,20 +11,20 @@
         (function () {
             try {
                 var t = localStorage.getItem("svg.ui.theme");
-                if (t !== "light" && t !== "dark") t = "dark";
+                if (t !== "light" && t !== "dark") t = "light";
                 document.documentElement.setAttribute("data-theme", t);
                 if (/\bpopout=1\b/.test(location.search) || window.name === "svg-voice-popout") {
                     document.documentElement.classList.add("svg-popout");
                 }
             } catch (e) {
-                document.documentElement.setAttribute("data-theme", "dark");
+                document.documentElement.setAttribute("data-theme", "light");
             }
         })();
     </script>
     <link rel="stylesheet" href="css/v2.css">
 </head>
 <body class="mcDirtBackground flexContainer">
-<!--    Alert Overlay-->
+<!-- ========== ALERT OVERLAY ========== -->
     <div class="alertOverlay fullWidth dev-hidden" id="alertOverlay">
         <div class="alertOverlayInner flexRowContainer">
 <!--            Message-->
@@ -41,10 +41,10 @@
     </div>
     <main class="flexContainer">
         <div class="mainStage" id="mainStage">
-<!--        Main UI-->
+<!-- ========== MAIN UI SHELL ========== -->
         <div class="mainContainer mcContainerStyle">
             <div class="uiChromeBar" role="toolbar" aria-label="Display options">
-                <button type="button" class="uiChromeBtn" id="themeToggleBtn" aria-pressed="true" aria-label="Switch to light mode" title="Light mode" data-theme="dark">
+                <button type="button" class="uiChromeBtn" id="themeToggleBtn" aria-pressed="false" aria-label="Switch to dark mode" title="Dark mode" data-theme="light">
                     <span class="uiChromeIcon uiChromeIconSun" aria-hidden="true"></span>
                     <span class="uiChromeIcon uiChromeIconMoon" aria-hidden="true"></span>
                 </button>
@@ -52,14 +52,14 @@
                     <span class="uiChromeIcon uiChromeIconPopout" aria-hidden="true"></span>
                 </button>
             </div>
-<!--            Join Section-->
+<!-- ========== JOIN (pre-connect) ========== -->
             <section class="joinSec flexContainer">
                 <div class="joinHero hiddenWhenConnected">
                     <h1 class="serverNameDisplay" id="serverNameDisplay">Simple Voice Chat</h1>
                     <p class="serverTaglineDisplay dev-hidden" id="serverTaglineDisplay"></p>
                     <h2 class="joinLabel"><span svg-lang="joinLabel">Join Simple Voice Chat</span></h2>
                 </div>
-<!--                Pending Minecraft join wait -->
+<!-- --- Pending Minecraft join wait --- -->
                 <div class="pendingJoinPanel fullWidth" id="pendingJoinPanel" aria-live="polite">
                     <div class="pendingJoinSpinner" aria-hidden="true"></div>
                     <h2 class="pendingJoinTitle" svg-lang="pendingJoinTitle">Join Minecraft to continue</h2>
@@ -69,7 +69,7 @@
                         <strong id="pendingJoinSeconds">60</strong><span svg-lang="pendingJoinSecondsSuffix">s</span>
                     </p>
                 </div>
-<!--                Join Form-->
+<!-- --- Join credentials + devices --- -->
                 <form class="joinForm flexContainer" data-svg="form">
                     <div class="joinField fullWidth hiddenWhenConnected">
                         <label class="joinFormLabel mcTextStyle1" for="username" svg-lang="usernameInput">Username</label>
@@ -78,7 +78,12 @@
 
                     <div class="joinField fullWidth hiddenWhenConnected">
                         <label class="joinFormLabel mcTextStyle1" for="password" svg-lang="passwordInput">Password</label>
-                        <input class="passwordInput mcTextboxStyle" data-svg="form.password" type="password" id="password" name="password" required autocomplete="current-password">
+                        <div class="passwordFieldRow">
+                            <input class="passwordInput mcTextboxStyle" data-svg="form.password" type="password" id="password" name="password" required autocomplete="current-password">
+                            <div class="mcButtonStyle passwordRevealBtn">
+                                <button type="button" class="mcButtonStyleInner mcTextStyle2" data-svg="ui.password-reveal-login" svg-lang="passwordShow" aria-pressed="false">Show</button>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="joinField fullWidth hiddenWhenConnected">
@@ -114,11 +119,11 @@
                     </div>
                 </form>
             </section>
-<!--            Connected Section — SVC-style multi-screen UI -->
+<!-- ========== CONNECTED (SVC multi-screen) ========== -->
             <section class="connectedSec flexContainer">
                 <div class="svcScreens fullWidth" data-svg="ui.screens" data-active-screen="hub">
 
-<!--                    HUB -->
+<!-- --- Screen: hub --- -->
                     <div class="svcScreen svcScreenActive" data-screen="hub">
                         <div class="svcPanel">
                             <h2 class="svcPanelTitle" svg-lang="voiceChatTitle">Voice Chat</h2>
@@ -166,7 +171,7 @@
                         </form>
                     </div>
 
-<!--                    SETTINGS (SVC Java-style stack) -->
+<!-- --- Screen: settings (volume / gain / VAD / PTT / devices) --- -->
                     <div class="svcScreen" data-screen="settings" aria-hidden="true">
                         <div class="svcPanel svcSettingsPanel">
                             <h2 class="svcPanelTitle" svg-lang="voiceChatSettingsTitle">Voice Chat Settings</h2>
@@ -251,7 +256,7 @@
                         </div>
                     </div>
 
-<!--                    GROUPS -->
+<!-- --- Screen: groups list --- -->
                     <div class="svcScreen" data-screen="groups" aria-hidden="true">
                         <div class="svcPanel">
                             <h2 class="svcPanelTitle" svg-lang="groupsTitle">Join or Create Group</h2>
@@ -263,13 +268,18 @@
                         </div>
                     </div>
 
-<!--                    ENTER GROUP PASSWORD (only for locked groups) -->
+<!-- --- Screen: enter group password --- -->
                     <div class="svcScreen" data-screen="group-password" aria-hidden="true">
                         <div class="svcPanel">
                             <h2 class="svcPanelTitle" svg-lang="enterGroupPasswordTitle">Enter Group Password</h2>
                             <div class="svcFieldBlock fullWidth">
                                 <label class="mcTextStyle1 textAlignLeft fullWidth" for="groupPassword" svg-lang="groupPasswordLabel">Password</label>
-                                <input class="mcTextboxStyle svcFieldInput" id="groupPassword" type="password" data-svg="ui.groups-password" placeholder="" autocomplete="off" />
+                                <div class="passwordFieldRow">
+                                    <input class="mcTextboxStyle svcFieldInput" id="groupPassword" type="password" data-svg="ui.groups-password" placeholder="" autocomplete="off" />
+                                    <div class="mcButtonStyle passwordRevealBtn">
+                                        <button type="button" class="mcButtonStyleInner mcTextStyle2" data-svg="ui.password-reveal-group" svg-lang="passwordShow" aria-pressed="false">Show</button>
+                                    </div>
+                                </div>
                             </div>
                             <div class="flexDivider"></div>
                             <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2" data-svg="ui.groups-join-submit" svg-lang="joinGroupBtn">Join Group</button>
@@ -277,7 +287,7 @@
                         </div>
                     </div>
 
-<!--                    GROUP MENU (in-group, SVC-style) -->
+<!-- --- Screen: current group menu --- -->
                     <div class="svcScreen" data-screen="group-menu" aria-hidden="true">
                         <div class="svcPanel">
                             <h2 class="svcPanelTitle" data-svg="ui.group-menu-title">Group</h2>
@@ -288,7 +298,7 @@
                         </div>
                     </div>
 
-<!--                    CREATE GROUP -->
+<!-- --- Screen: create group --- -->
                     <div class="svcScreen" data-screen="create-group" aria-hidden="true">
                         <div class="svcPanel">
                             <h2 class="svcPanelTitle" svg-lang="createGroupTitle">Create Group</h2>
@@ -298,7 +308,12 @@
                             </div>
                             <div class="svcFieldBlock fullWidth">
                                 <label class="mcTextStyle1 textAlignLeft fullWidth" for="createGroupPassword" svg-lang="createGroupPasswordLabel">Password (optional)</label>
-                                <input class="mcTextboxStyle svcFieldInput" id="createGroupPassword" type="password" data-svg="ui.create-group-password" placeholder="Leave empty for no password" svg-lang-placeholder="createGroupPasswordPlaceholder" autocomplete="off" />
+                                <div class="passwordFieldRow">
+                                    <input class="mcTextboxStyle svcFieldInput" id="createGroupPassword" type="password" data-svg="ui.create-group-password" placeholder="Leave empty for no password" svg-lang-placeholder="createGroupPasswordPlaceholder" autocomplete="off" />
+                                    <div class="mcButtonStyle passwordRevealBtn">
+                                        <button type="button" class="mcButtonStyleInner mcTextStyle2" data-svg="ui.password-reveal-create" svg-lang="passwordShow" aria-pressed="false">Show</button>
+                                    </div>
+                                </div>
                             </div>
                             <div class="svcFieldBlock fullWidth">
                                 <label class="mcTextStyle1 textAlignLeft fullWidth" for="createGroupType" svg-lang="createGroupTypeLabel">Group Type</label>
@@ -311,7 +326,7 @@
                         </div>
                     </div>
 
-<!--                    ADJUST VOLUMES -->
+<!-- --- Screen: adjust volumes --- -->
                     <div class="svcScreen" data-screen="volumes" aria-hidden="true">
                         <div class="svcPanel">
                             <h2 class="svcPanelTitle" svg-lang="adjustVolumesTitle">Adjust Volumes</h2>
@@ -324,7 +339,7 @@
                         </div>
                     </div>
 
-<!--                    SELECT MICROPHONE -->
+<!-- --- Screen: select microphone --- -->
                     <div class="svcScreen" data-screen="mic" aria-hidden="true">
                         <div class="svcPanel">
                             <h2 class="svcPanelTitle" svg-lang="selectMicrophoneTitle">Select Microphone</h2>
@@ -334,7 +349,7 @@
                         </div>
                     </div>
 
-<!--                    SELECT SPEAKER -->
+<!-- --- Screen: select speaker --- -->
                     <div class="svcScreen" data-screen="speaker" aria-hidden="true">
                         <div class="svcPanel">
                             <h2 class="svcPanelTitle" svg-lang="selectSpeakerTitle">Select Speaker</h2>
@@ -345,7 +360,7 @@
                     </div>
                 </div>
             </section>
-<!--            PTT Fullscreen Section-->
+<!-- ========== PTT FULLSCREEN OVERLAY ========== -->
             <section class="pttFullscreenSec mcDirtBackground" aria-hidden="true" data-svg="ptt.overlay">
 <!--                PTT Overlay Button-->
                 <div class="pttFullscreenBtn mcButtonStyle">
@@ -372,14 +387,14 @@
         </aside>
         </div>
     </main>
-<!-- Optional GitHub contributors credit reel (config: client.web.show-contributors) -->
+<!-- ========== CONTRIBUTORS SHOWCASE (client.web.show-contributors) ========== -->
     <aside id="contributorsShowcase" class="contributorsShowcase hiddenWhenConnected dev-hidden" aria-hidden="true">
         <p class="contributorsHeader mcTextStyle1" svg-lang="contributorsThanks">Made possible by these contributors</p>
         <div class="contributorsTrackWrap">
             <div class="contributorsTrack" id="contributorsTrack"></div>
         </div>
     </aside>
-<!--Footer Links-->
+<!-- ========== FOOTER ========== -->
     <footer class="flexRowContainer">
 <!--        GitHub-->
             <a class="footerLink flexRowContainer" href="https://github.com/TheodoreMeyer/SimpleVoice-Geyser" target="_blank" rel="noopener noreferrer">

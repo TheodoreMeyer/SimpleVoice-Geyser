@@ -1,4 +1,5 @@
 import {SvgLang} from "./utils/lang.js";
+import {bindPasswordReveal} from "./utils/password-reveal.js";
 import {setPlayerIdentityUuid} from "./player-identity.js";
 import {mcHeadsUrl, SKIN_FALLBACK} from "./skin-url.js";
 
@@ -106,6 +107,14 @@ export class GroupsUI {
             this.#setCreateType("isolated");
         });
         this.#syncCreateTypeUi();
+        bindPasswordReveal(
+            this.passwordInput,
+            document.querySelector('[data-svg="ui.password-reveal-group"]')
+        );
+        bindPasswordReveal(
+            this.createPasswordInput,
+            document.querySelector('[data-svg="ui.password-reveal-create"]')
+        );
         this.render();
     }
 

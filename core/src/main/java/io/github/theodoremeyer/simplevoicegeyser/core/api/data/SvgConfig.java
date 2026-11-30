@@ -99,7 +99,7 @@ public final class SvgConfig {
      * Players can override locally; the choice is stored in browser localStorage.
      */
     public final ConfigKey<String> WEB_DEFAULT_THEME =
-            new ConfigKey<>(this, "client.web.default-theme", "dark");
+            new ConfigKey<>(this, "client.web.default-theme", "light");
 
     public final ConfigKey<Boolean> WEB_CHAT_ENABLED =
             new ConfigKey<>(this, "client.web-chat-enabled", true);

@@ -14,7 +14,12 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Server-side handler for one browser WebSocket session.
@@ -29,12 +34,18 @@ import java.util.UUID;
 public final class ProxyWebSocket {
 
     private static final int MAX_WEB_CHAT_LENGTH = 200;
+    private static final long PENDING_POLL_MS = 250L;
 
     private final VelocityPlugin plugin;
 
     private Session session;
     private PlayerState playerState;
     private final Object lifecycleLock = new Object();
+
+    private final AtomicBoolean pendingJoinActive = new AtomicBoolean(false);
+    private ScheduledFuture<?> pendingPollTask;
+    private ScheduledFuture<?> pendingTimeoutTask;
+    private JSONObject pendingJoinJson;
 
     /**
      * Create a handler for a new browser session.
@@ -139,6 +150,7 @@ public final class ProxyWebSocket {
     @OnWebSocketClose
     public void onClose(int statusCode, String reason) {
         plugin.getLogger().debug("[Proxy] Session close status=" + statusCode + " reason=" + reason);
+        cancelPendingJoin();
         UUID uuid = null;
         synchronized (lifecycleLock) {
             if (playerState != null) {
@@ -167,6 +179,7 @@ public final class ProxyWebSocket {
      * closing the browser session with {@link ConnectionStates.DisconnectCodes#PLAYER_LEAVE}.
      */
     public synchronized void onProxyDisconnect() {
+        cancelPendingJoin();
         synchronized (lifecycleLock) {
             if (playerState != null) {
                 playerState.close(ConnectionStates.DisconnectCodes.PLAYER_LEAVE.getCode(), "left the game");
@@ -213,7 +226,7 @@ public final class ProxyWebSocket {
     }
 
     private void join(@NonNull JSONObject json) {
-        if (playerState != null) {
+        if (playerState != null || pendingJoinActive.get()) {
             sendRaw(ConnectionStates.MessageType.ERROR, "Already authenticated.", false);
             return;
         }
@@ -225,19 +238,13 @@ public final class ProxyWebSocket {
             return;
         }
 
-        Player player = plugin.getServer().getPlayer(username).orElse(null);
-        if (player == null) {
-            sendRaw(ConnectionStates.MessageType.ERROR, "Timeout: You didn’t join the server in time.", false);
-            return;
-        }
-
         String authKey = username.toLowerCase(Locale.ROOT);
         if (plugin.getAuthRateLimiter() != null && !plugin.getAuthRateLimiter().allow(authKey)) {
             sendRaw(ConnectionStates.MessageType.ERROR, "Too many failed login attempts. Reset your password in-game with /svg pswd [password].", false);
             return;
         }
 
-        if (!plugin.getPasswordStore().validatePassword(username, password, player.getUniqueId())) {
+        if (!plugin.getPasswordStore().validatePassword(username, password)) {
             if (plugin.getAuthRateLimiter() != null) {
                 plugin.getAuthRateLimiter().recordFailure(authKey);
             }
@@ -249,6 +256,109 @@ public final class ProxyWebSocket {
             plugin.getAuthRateLimiter().reset(authKey);
         }
 
+        UUID accountUuid = plugin.getPasswordStore().getUUID(username);
+        Player player = findOnlinePlayer(username, accountUuid);
+        if (player != null) {
+            completeAuthenticatedJoin(json, player);
+            return;
+        }
+
+        beginPendingJoin(json, username, accountUuid);
+    }
+
+    private void beginPendingJoin(JSONObject json, String username, UUID accountUuid) {
+        int timeoutSeconds = plugin.getJoinTimeoutSeconds();
+        pendingJoinJson = new JSONObject(json.toString());
+        pendingJoinActive.set(true);
+
+        sendRaw(
+                ConnectionStates.MessageType.STATUS,
+                "Waiting for you to join Minecraft... (" + timeoutSeconds + "s)",
+                false
+        );
+        plugin.getLogger().info(
+                "[Proxy] Pending join for " + username
+                        + " (" + accountUuid + "); waiting up to " + timeoutSeconds + "s"
+        );
+
+        ScheduledExecutorService scheduler = plugin.getScheduler();
+        pendingPollTask = scheduler.scheduleAtFixedRate(
+                () -> {
+                    try {
+                        if (!pendingJoinActive.get()) {
+                            return;
+                        }
+                        Player online = findOnlinePlayer(username, accountUuid);
+                        if (online != null) {
+                            finishPendingJoin(online);
+                        }
+                    } catch (Throwable t) {
+                        plugin.getLogger().debug("[Proxy] Pending join poll error", t);
+                    }
+                },
+                PENDING_POLL_MS,
+                PENDING_POLL_MS,
+                TimeUnit.MILLISECONDS
+        );
+
+        pendingTimeoutTask = scheduler.schedule(
+                this::expirePendingJoin,
+                Math.max(1, timeoutSeconds),
+                TimeUnit.SECONDS
+        );
+    }
+
+    private void finishPendingJoin(Player player) {
+        if (!pendingJoinActive.compareAndSet(true, false)) {
+            return;
+        }
+        cancelPendingJoinTasksOnly();
+        JSONObject json = pendingJoinJson;
+        pendingJoinJson = null;
+        if (json == null || session == null || !session.isOpen()) {
+            return;
+        }
+        completeAuthenticatedJoin(json, player);
+    }
+
+    private void expirePendingJoin() {
+        if (!pendingJoinActive.compareAndSet(true, false)) {
+            return;
+        }
+        cancelPendingJoinTasksOnly();
+        pendingJoinJson = null;
+        sendRaw(
+                ConnectionStates.MessageType.ERROR,
+                "You did not join the Minecraft server in time. Join the game, then try again.",
+                true
+        );
+        if (session != null && session.isOpen()) {
+            try {
+                session.close(ConnectionStates.DisconnectCodes.TIMEOUT.getCode(), "join_wait_expired");
+            } catch (Exception e) {
+                plugin.getLogger().debug("[Proxy] Failed to close after join wait expiry", e);
+            }
+        }
+    }
+
+    private void cancelPendingJoin() {
+        pendingJoinActive.set(false);
+        pendingJoinJson = null;
+        cancelPendingJoinTasksOnly();
+    }
+
+    private void cancelPendingJoinTasksOnly() {
+        if (pendingPollTask != null) {
+            pendingPollTask.cancel(false);
+            pendingPollTask = null;
+        }
+        if (pendingTimeoutTask != null) {
+            pendingTimeoutTask.cancel(false);
+            pendingTimeoutTask = null;
+        }
+    }
+
+    private void completeAuthenticatedJoin(JSONObject json, Player player) {
         String clientName = player.getCurrentServer()
                 .map(connection -> connection.getServerInfo().getName())
                 .orElse("default");
@@ -261,12 +371,57 @@ public final class ProxyWebSocket {
         JSONObject sanitizedJoin = new JSONObject(json.toString());
         sanitizedJoin.remove("password");
         synchronized (lifecycleLock) {
+            if (playerState != null) {
+                return;
+            }
             PlayerState newState = new PlayerState(session, plugin, player.getUniqueId(), player.getUsername());
             newState.setJoinRequest(sanitizedJoin);
             newState.connect(clientName, backendUrl);
             this.playerState = newState;
             plugin.registerSession(player.getUniqueId(), this);
         }
+    }
+
+    private Player findOnlinePlayer(String username, UUID accountUuid) {
+        if (accountUuid != null) {
+            Optional<Player> byUuid = plugin.getServer().getPlayer(accountUuid);
+            if (byUuid.isPresent()) {
+                return byUuid.get();
+            }
+        }
+        Optional<Player> exact = plugin.getServer().getPlayer(username);
+        if (exact.isPresent()) {
+            return exact.get();
+        }
+
+        String prefix = plugin.getFloodgateUsernamePrefix();
+        if (prefix != null && !prefix.isEmpty()) {
+            if (!username.startsWith(prefix)) {
+                Optional<Player> withPrefix = plugin.getServer().getPlayer(prefix + username);
+                if (withPrefix.isPresent()) {
+                    return withPrefix.get();
+                }
+            } else if (username.length() > prefix.length()) {
+                Optional<Player> withoutPrefix = plugin.getServer().getPlayer(username.substring(prefix.length()));
+                if (withoutPrefix.isPresent()) {
+                    return withoutPrefix.get();
+                }
+            }
+        }
+
+        // Legacy Floodgate prefixes when config hasn't overridden them.
+        for (String legacy : new String[]{".", "*"}) {
+            if (prefix != null && prefix.equals(legacy)) {
+                continue;
+            }
+            if (!username.startsWith(legacy)) {
+                Optional<Player> withLegacy = plugin.getServer().getPlayer(legacy + username);
+                if (withLegacy.isPresent()) {
+                    return withLegacy.get();
+                }
+            }
+        }
+        return null;
     }
 
     private void sendRaw(ConnectionStates.MessageType type, String message, boolean fatal) {

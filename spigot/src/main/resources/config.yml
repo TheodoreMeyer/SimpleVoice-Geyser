@@ -49,7 +49,7 @@ client:
     # default: dark
     # Default UI theme when the visitor has no saved preference (dark or light).
     # Players can toggle in the top-right; their choice is remembered in the browser.
-    default-theme: dark
+    default-theme: light
 
   # default: true
   # Allows players using web-chat to chat in-game

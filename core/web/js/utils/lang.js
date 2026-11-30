@@ -82,6 +82,8 @@ export class SvgLang {
             "createGroupNamePlaceholder": "Name",
             "createGroupPasswordLabel": "Password (optional)",
             "createGroupPasswordPlaceholder": "Leave empty for no password",
+            "passwordShow": "Show",
+            "passwordHide": "Hide",
             "createGroupTypeLabel": "Group Type",
             "createGroupTypeHintIsolated": "Only group members hear each other. Nearby outsiders cannot hear you, and you cannot hear them.",
             "createGroupTypeHintNormal": "Outsiders cannot hear you. You can still hear nearby players outside the group.",
@@ -180,6 +182,8 @@ export class SvgLang {
             "createGroupNamePlaceholder": "Nazwa",
             "createGroupPasswordLabel": "Hasło (opcjonalne)",
             "createGroupPasswordPlaceholder": "Puste = bez hasła",
+            "passwordShow": "Pokaż",
+            "passwordHide": "Ukryj",
             "createGroupTypeLabel": "Typ grupy",
             "createGroupTypeHintIsolated": "Tylko członkowie grupy słyszą siebie. Osoby obok poza grupą Cię nie słyszą i Ty ich też nie.",
             "createGroupTypeHintNormal": "Osoby obok Cię nie słyszą. Ty nadal słyszysz graczy poza grupą w pobliżu.",
@@ -278,6 +282,8 @@ export class SvgLang {
             "createGroupNamePlaceholder": "Nome",
             "createGroupPasswordLabel": "Password (opzionale)",
             "createGroupPasswordPlaceholder": "Vuoto = nessuna password",
+            "passwordShow": "Mostra",
+            "passwordHide": "Nascondi",
             "createGroupTypeLabel": "Tipo di gruppo",
             "createGroupTypeHintIsolated": "Solo i membri del gruppo si sentono. Chi è vicino fuori dal gruppo non ti sente e tu non senti loro.",
             "createGroupTypeHintNormal": "Chi è fuori dal gruppo non ti sente. Tu puoi ancora sentire i giocatori vicini fuori dal gruppo.",
@@ -376,6 +382,8 @@ export class SvgLang {
             "createGroupNamePlaceholder": "Nombre",
             "createGroupPasswordLabel": "Contraseña (opcional)",
             "createGroupPasswordPlaceholder": "Vacío = sin contraseña",
+            "passwordShow": "Mostrar",
+            "passwordHide": "Ocultar",
             "createGroupTypeLabel": "Tipo de grupo",
             "createGroupTypeHintIsolated": "Solo los miembros del grupo se oyen. Quienes están cerca fuera del grupo no te oyen y tú no los oyes.",
             "createGroupTypeHintNormal": "Los de fuera no te oyen. Tú aún puedes oír a jugadores cercanos fuera del grupo.",
@@ -474,6 +482,8 @@ export class SvgLang {
             "createGroupNamePlaceholder": "Naam",
             "createGroupPasswordLabel": "Wachtwoord (optioneel)",
             "createGroupPasswordPlaceholder": "Leeg = geen wachtwoord",
+            "passwordShow": "Toon",
+            "passwordHide": "Verberg",
             "createGroupTypeLabel": "Groepstype",
             "createGroupTypeHintIsolated": "Alleen groepsleden horen elkaar. Omstanders horen je niet, en jij hoort hen ook niet.",
             "createGroupTypeHintNormal": "Omstanders horen je niet. Jij hoort nearby buiten de groep nog wel.",
@@ -678,7 +688,8 @@ export class SvgLang {
         tagline: "",
         joinTimeoutSeconds: 60,
         showContributors: true,
-        defaultTheme: "dark"
+        defaultTheme: "light",
+        floodgateUsernamePrefix: "."
     };
 
     static #jsElementMap = new Map();
@@ -713,7 +724,10 @@ export class SvgLang {
             if (typeof data.defaultTheme === "string") {
                 const theme = data.defaultTheme.trim().toLowerCase();
                 SvgLang.webBranding.defaultTheme =
-                    theme === "light" || theme === "dark" ? theme : "dark";
+                    theme === "light" || theme === "dark" ? theme : "light";
+            }
+            if (typeof data.floodgateUsernamePrefix === "string") {
+                SvgLang.webBranding.floodgateUsernamePrefix = data.floodgateUsernamePrefix;
             }
         } catch (error) {
             Logger.debug("Web config fetch failed; using defaults.");

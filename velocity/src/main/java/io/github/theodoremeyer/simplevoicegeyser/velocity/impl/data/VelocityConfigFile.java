@@ -269,14 +269,22 @@ public class VelocityConfigFile {
                 .put("bind_address", "0.0.0.0")
                 .put("port", 8080)
                 .put("transfer-timeout-seconds", 60)
+                .put("join-timeout-seconds", 60)
                 .put("shared_secret", generateRandomSecret())
                 .put("token-ttl-seconds", 120));
+        defaults.put("web", new JSONObject()
+                .put("default-language", "en")
+                .put("server-name", "Simple Voice Chat")
+                .put("tagline", "")
+                .put("default-theme", "light")
+                .put("show-contributors", true)
+                .put("contributors-repo", "TheodoreMeyer/SimpleVoice-Geyser"));
         defaults.put("ssl", new JSONObject()
                 .put("type", "none")
                 .put("file", new JSONObject()
                         .put("cert", "ssl/cert.pem")
                         .put("key", "ssl/key.pem")));
-        defaults.put("config_version", "0.1.4");
+        defaults.put("config_version", "0.2.0");
         return defaults;
     }
 

@@ -2,6 +2,7 @@ package io.github.theodoremeyer.simplevoicegeyser.core.managers;
 
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 import io.github.theodoremeyer.simplevoicegeyser.core.api.sender.SvgPlayer;
+import io.github.theodoremeyer.simplevoicegeyser.core.geyser.GeyserHook;
 import io.github.theodoremeyer.simplevoicegeyser.core.proxy.ProxyControlClient;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.SvgConnection;
@@ -60,7 +61,9 @@ public final class PlayerManager {
     }
 
     /**
-     * Find an online player by username, ignoring case and an optional Floodgate leading dot.
+     * Find an online player by username, ignoring case and an optional Floodgate username prefix.
+     * Prefers an exact / same-prefix match before stripping the prefix so {@code steve} resolves
+     * to {@code Steve} when both {@code Steve} and {@code .Steve} are online.
      * Used when accounts.json UUID is stale but the Bedrock player is already on the server.
      *
      * @param username login / stored username
@@ -78,20 +81,40 @@ public final class PlayerManager {
         }
 
         String lower = trimmed.toLowerCase(Locale.ROOT);
-        String withoutDot = lower.startsWith(".") ? lower.substring(1) : lower;
-        String withDot = lower.startsWith(".") ? lower : "." + lower;
+        String prefix = GeyserHook.getFloodgateUsernamePrefix();
+        if (prefix == null) {
+            prefix = ".";
+        }
 
+        // Pass 1: case-insensitive exact (keeps Floodgate prefix as typed).
         for (Map.Entry<String, SvgPlayer> entry : playersByName.entrySet()) {
-            String online = entry.getKey().toLowerCase(Locale.ROOT);
-            String onlineWithoutDot = online.startsWith(".") ? online.substring(1) : online;
-            if (online.equals(lower)
-                    || online.equals(withDot)
-                    || online.equals(withoutDot)
-                    || onlineWithoutDot.equals(withoutDot)) {
+            if (entry.getKey().equalsIgnoreCase(trimmed)) {
                 return entry.getValue();
             }
         }
+
+        // Pass 2: strip Floodgate prefix on both sides, then compare.
+        if (!prefix.isEmpty()) {
+            String queryCore = stripUsernamePrefix(lower, prefix);
+            for (Map.Entry<String, SvgPlayer> entry : playersByName.entrySet()) {
+                String onlineLower = entry.getKey().toLowerCase(Locale.ROOT);
+                if (stripUsernamePrefix(onlineLower, prefix).equals(queryCore)) {
+                    return entry.getValue();
+                }
+            }
+        }
         return null;
+    }
+
+    private static String stripUsernamePrefix(String nameLower, String prefix) {
+        if (prefix.isEmpty()) {
+            return nameLower;
+        }
+        String prefixLower = prefix.toLowerCase(Locale.ROOT);
+        if (nameLower.startsWith(prefixLower) && nameLower.length() > prefixLower.length()) {
+            return nameLower.substring(prefixLower.length());
+        }
+        return nameLower;
     }
 
     /**

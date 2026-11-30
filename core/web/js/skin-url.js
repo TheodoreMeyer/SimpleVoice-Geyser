@@ -11,14 +11,40 @@ export const SKIN_FALLBACK = "images/v2/mic.png";
 /** @type {Map<string, string>} */
 const bedrockUuidCache = new Map();
 
+/** Floodgate username prefix from /svg-web-config.json (fallback "." / "*"). */
+let floodgateUsernamePrefix = ".";
+
+/**
+ * @param {string|null|undefined} prefix
+ */
+export function setFloodgateUsernamePrefix(prefix) {
+    const p = String(prefix ?? "").trim();
+    // Empty string is valid (Floodgate can disable the prefix).
+    floodgateUsernamePrefix = p.length ? p : "";
+}
+
+/**
+ * @returns {string}
+ */
+export function getFloodgateUsernamePrefix() {
+    return floodgateUsernamePrefix;
+}
+
 /**
  * @param {string|null|undefined} name
  * @returns {boolean}
  */
 export function isBedrockUsername(name) {
     const n = String(name || "");
-    // Floodgate default prefix is "."; also accept "*" used by some setups.
-    return n.length > 1 && (n.charAt(0) === "." || n.charAt(0) === "*");
+    if (n.length < 2) {
+        return false;
+    }
+    if (floodgateUsernamePrefix && n.startsWith(floodgateUsernamePrefix)) {
+        return true;
+    }
+    // Legacy / common prefixes when web-config has not loaded yet.
+    const first = n.charAt(0);
+    return first === "." || first === "*";
 }
 
 /**
@@ -67,7 +93,7 @@ export async function resolveSkinIdentifier(name, uuid) {
     }
 
     try {
-        const prefix = n.charAt(0);
+        const prefix = floodgateUsernamePrefix || n.charAt(0);
         const url =
             "https://api.geysermc.org/v2/utils/uuid/bedrock_or_java/"
             + `${encodeURIComponent(n)}?prefix=${encodeURIComponent(prefix)}`;

@@ -1,14 +1,14 @@
 /**
  * Light / dark theme + compact pop-out window for the web UI.
  *
- * Priority: localStorage (svg.ui.theme) → server defaultTheme → dark
+ * Priority: localStorage (svg.ui.theme) → server defaultTheme → light
  */
 
 const THEME_KEY = "svg.ui.theme";
 const POPOUT_NAME = "svg-voice-popout";
 
 /** @type {"dark"|"light"} */
-let currentTheme = "dark";
+let currentTheme = "light";
 
 /** @type {(() => string|null)|null} */
 let popoutHandoffProvider = null;
@@ -49,7 +49,7 @@ function readStoredTheme() {
  * @param {boolean} [persist]
  */
 export function applyTheme(theme, persist = true) {
-    const next = normalizeTheme(theme) || "dark";
+    const next = normalizeTheme(theme) || "light";
     currentTheme = next;
     document.documentElement.setAttribute("data-theme", next);
     if (persist) {
@@ -162,7 +162,7 @@ export function initTheme(branding) {
     applyPopoutChrome();
 
     const stored = readStoredTheme();
-    const serverDefault = normalizeTheme(branding?.defaultTheme) || "dark";
+    const serverDefault = normalizeTheme(branding?.defaultTheme) || "light";
     applyTheme(stored || serverDefault, !!stored);
 
     const themeBtn = document.getElementById("themeToggleBtn");

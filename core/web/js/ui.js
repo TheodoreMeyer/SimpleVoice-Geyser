@@ -1,5 +1,6 @@
 import {Logger} from "./utils/logger.js";
 import {SvgLang} from "./utils/lang.js";
+import {bindPasswordReveal} from "./utils/password-reveal.js";
 import {PttController} from "./ptt.js";
 import {SvgAudio} from "./audio/audio.js";
 import {AdjustVolumesUI} from "./volumes.js";
@@ -74,18 +75,21 @@ export class SvgUI {
         this.pttController = null;
         this.screenRouter = null;
         this._lastVadStart = SvgAudio.DEFAULT_VAD_START;
+        /** Smoothed energy for the VAD meter (EMA). */
+        this._smoothedVadEnergy = 0;
     }
 
     /**
      * Map sensitivity slider (1=most sensitive … 100=least) to VAD thresholds.
-     * Midpoint 50 keeps the historical defaults.
+     * Midpoint 50 uses {@link SvgAudio.DEFAULT_VAD_START}; curve is gentler at the noisy end.
      * @param {number} slider
      * @returns {{start: number, stop: number}}
      */
     static sensitivityToThresholds(slider) {
         const clamped = Math.max(1, Math.min(100, Number(slider) || 50));
         const t = (clamped - 1) / 99;
-        const mult = 0.25 * Math.pow(16, t); // 0.25 … 4
+        // 0.3 … ~3.0 — less extreme than the old 0.25…4 curve so mid stays usable
+        const mult = 0.3 * Math.pow(10, t);
         const start = SvgAudio.DEFAULT_VAD_START * mult;
         const stop = start * 0.5;
         return { start, stop };
@@ -318,6 +322,11 @@ export class SvgUI {
             usernameInput,
             passwordInput
         } = this.form;
+
+        bindPasswordReveal(
+            passwordInput,
+            document.querySelector('[data-svg="ui.password-reveal-login"]')
+        );
 
         const {
             speakerSelect,
@@ -797,12 +806,15 @@ export class SvgUI {
      * @param {number} energy
      */
     #updateVadEnergyBar(bar, energy) {
+        const raw = Math.max(0, Number(energy) || 0);
+        // Light EMA so the bar tracks quickly without flicker
+        this._smoothedVadEnergy = this._smoothedVadEnergy * 0.55 + raw * 0.45;
         const pct = Math.min(
             100,
-            (Math.sqrt(Math.max(0, energy)) / Math.sqrt(ENERGY_DISPLAY_REF)) * 100
+            (Math.sqrt(this._smoothedVadEnergy) / Math.sqrt(ENERGY_DISPLAY_REF)) * 100
         );
         bar.style.width = `${pct}%`;
-        const over = energy >= this._lastVadStart;
+        const over = this._smoothedVadEnergy >= this._lastVadStart;
         bar.style.background = over ? "#55c233" : "#8a8a8a";
     }
 }
