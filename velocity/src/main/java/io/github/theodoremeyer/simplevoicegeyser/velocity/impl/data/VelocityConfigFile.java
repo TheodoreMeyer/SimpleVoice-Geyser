@@ -101,7 +101,7 @@ public class VelocityConfigFile {
      * @return the stored string, or {@code null}
      */
     public String getString(String path) {
-        return getValue(path, null);
+        return getString(path, null);
     }
 
     /**
@@ -112,7 +112,11 @@ public class VelocityConfigFile {
      * @return the stored string, or {@code def}
      */
     public String getString(String path, String def) {
-        return getValue(path, def);
+        Object value = getRawValue(path);
+        if (value == null || JSONObject.NULL.equals(value)) {
+            return def;
+        }
+        return value instanceof String string ? string : String.valueOf(value);
     }
 
     /**
@@ -247,11 +251,6 @@ public class VelocityConfigFile {
             current = object.get(part);
         }
         return current;
-    }
-
-    private <T> T getValue(String path, T def) {
-        Object value = getRawValue(path);
-        return value == null || JSONObject.NULL.equals(value) ? def : (T) value;
     }
 
     private static JSONObject nestedDefaults() {
