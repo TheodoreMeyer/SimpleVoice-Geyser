@@ -108,6 +108,36 @@ public final class AuthRateLimiter {
         entries.remove(username);
     }
 
+    /**
+     * Copies still-active failure / lockout state from a previous limiter
+     * (for example across a config reload that rebuilds the limiter).
+     *
+     * @param previous limiter to import from; ignored when {@code null}
+     */
+    public void importActiveEntries(AuthRateLimiter previous) {
+        if (previous == null || previous == this) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        previous.cleanup(now);
+        for (var mapEntry : previous.entries.entrySet()) {
+            Entry src = mapEntry.getValue();
+            synchronized (src) {
+                boolean locked = now < src.lockUntil;
+                boolean hasFailures = src.failures > 0 && (now - src.windowStart) <= previous.windowMillis;
+                if (!locked && !hasFailures) {
+                    continue;
+                }
+                Entry copy = new Entry(src.lastSeen);
+                copy.windowStart = src.windowStart;
+                copy.failures = src.failures;
+                copy.lockUntil = src.lockUntil;
+                copy.lastSeen = src.lastSeen;
+                entries.put(mapEntry.getKey(), copy);
+            }
+        }
+    }
+
     private void cleanup(long now) {
         long maxAge = windowMillis + lockMillis;
         entries.entrySet().removeIf(entry ->

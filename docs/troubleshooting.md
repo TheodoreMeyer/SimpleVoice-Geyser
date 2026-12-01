@@ -37,8 +37,8 @@ Find the message or symptom you see, then read the cause. Please look through th
 - **Nobody can hear anyone, or the Java client shows the crossed-out speaker.** The Simple Voice Chat UDP port is closed. Open it for **UDP**. See [Installation]({% project_link install %}).
 - **Players get disconnected after a while.** A connection with no voice traffic is closed after `client.idletimeout` minutes (2 by default, up to 10). On a Velocity network the proxy's limit is a fixed 2 minutes.
 - **Leaving the Minecraft server ends the voice connection.** Join the server again, then sign in again.
-- **Voice sounds buggy.** Make sure you have a good connection. If voice sounds **robotic or distorted** over a remote or WAN connection, see [Audio Transport]({% project_link install/audio-transport %}) and the audio settings in [Configuration]({% project_link install/config %}).
-- **Voice only sounds bad when several people talk at once.** See [Audio Transport → Multi-talk]({% project_link install/audio-transport %}).
+- **Voice sounds buggy.** Make sure you have a good connection. If voice sounds **robotic or distorted** over a remote or WAN connection, see [Audio Transport]({% project_link api/audio-transport %}) and the audio settings in [Configuration]({% project_link install/config %}).
+- **Voice only sounds bad when several people talk at once.** See [Audio Transport → Multi-talk]({% project_link api/audio-transport %}).
 - **Background noise opens the mic, or quiet speech cuts out.** In Settings, move **Input Sensitivity** toward Less Sensitive for noisy rooms, or toward Sensitive for quiet mics. The mid default is tuned for typical rooms; preferences stay in browser `localStorage`.
 - **The Svg-App shows its own message.** See the table in [Svg-App]({% project_link app %}).
 

@@ -147,13 +147,20 @@ public final class ConnectionAuthenticator {
 
             if (player == null) {
                 // Floodgate / linked accounts: password UUID can lag behind the online UUID.
+                // Only remap when Floodgate/Bedrock identity is involved — never for arbitrary
+                // Java name matches (Steve password must not bind to online .Steve).
                 SvgPlayer byName = SvgCore.getPlayerManager().findOnlineByUsername(username);
                 if (byName != null) {
                     UUID onlineUuid = byName.getUniqueId();
                     if (!onlineUuid.equals(uuid)) {
+                        boolean floodgateRelated = GeyserHook.isFloodgatePlayer(onlineUuid)
+                                || GeyserHook.isFloodgatePlayer(uuid);
+                        if (!floodgateRelated) {
+                            return AuthResponse.pending(uuid);
+                        }
                         SvgCore.getLogger().warning(
                                 "[Authenticator] Account UUID " + uuid
-                                        + " does not match online player " + byName.getName()
+                                        + " does not match online Floodgate player " + byName.getName()
                                         + " (" + onlineUuid + "). Using online UUID. "
                                         + "Re-run /svg pswd in-game to refresh the account."
                         );

@@ -67,6 +67,24 @@ public final class GeyserHook {
     }
 
     /**
+     * Whether Floodgate reports this UUID as a Floodgate (Bedrock) player.
+     * Returns {@code false} when Floodgate is not loaded or the lookup fails.
+     *
+     * @param uuid player uuid
+     * @return true if Floodgate recognizes the player
+     */
+    public static boolean isFloodgatePlayer(UUID uuid) {
+        if (uuid == null || !isFloodgate()) {
+            return false;
+        }
+        try {
+            return FloodgateApi.getInstance().isFloodgatePlayer(uuid);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
      * is the Player Bedrock
      * @param uuid the player's uuid
      * @return whether the player is bedrock
@@ -74,7 +92,7 @@ public final class GeyserHook {
     public static Boolean isBedrock(UUID uuid) {
 
         if (isFloodgate()) {
-            return FloodgateApi.getInstance().isFloodgatePlayer(uuid);
+            return isFloodgatePlayer(uuid);
         } else if (isGeyser()) {
             return GeyserApi.api().isBedrockPlayer(uuid);
         } else {

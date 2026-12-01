@@ -26,7 +26,7 @@ class VelocityConfigMigrationTest {
                     "transfer-timeout-seconds": 60,
                     "port": 25607,
                     "token-ttl-seconds": 120,
-                    "shared_secret": "CkS9khvv6K2n3qZ090W2ls3Psp8QwpV3wjg7DNExdTI",
+                    "shared_secret": "test-shared-secret-do-not-use-in-prod",
                     "join-timeout-seconds": 60,
                     "bind_address": "0.0.0.0"
                   },
@@ -34,12 +34,12 @@ class VelocityConfigMigrationTest {
                     "lobby": {
                       "verify_ssl": false,
                       "enabled": true,
-                      "url": "ws://31.57.34.74:26525/ws"
+                      "url": "ws://127.0.0.1:26525/ws"
                     },
                     "minigames": {
                       "verify_ssl": false,
                       "enabled": true,
-                      "url": "ws://31.57.34.81:25610/ws"
+                      "url": "ws://127.0.0.1:25610/ws"
                     }
                   },
                   "web": {
@@ -63,8 +63,8 @@ class VelocityConfigMigrationTest {
 
         VelocityConfigFile first = new VelocityConfigFile(directory.toFile());
         assertEquals(25607, first.getInt("proxy.port", -1));
-        assertEquals("CkS9khvv6K2n3qZ090W2ls3Psp8QwpV3wjg7DNExdTI", first.getString("proxy.shared-secret"));
-        assertEquals("ws://31.57.34.74:26525/ws", first.getString("clients.lobby.url"));
+        assertEquals("test-shared-secret-do-not-use-in-prod", first.getString("proxy.shared-secret"));
+        assertEquals("ws://127.0.0.1:26525/ws", first.getString("clients.lobby.url"));
         assertEquals("Borrelbuurt Proxy", first.getString("web.server-name"));
         assertTrue(Files.exists(directory.resolve("config.yml")));
         assertTrue(Files.exists(directory.resolve("config.json.old")));
@@ -76,8 +76,8 @@ class VelocityConfigMigrationTest {
         // Second boot must not corrupt via JSONObject bean dump.
         VelocityConfigFile second = new VelocityConfigFile(directory.toFile());
         assertEquals(25607, second.getInt("proxy.port", -1));
-        assertEquals("CkS9khvv6K2n3qZ090W2ls3Psp8QwpV3wjg7DNExdTI", second.getString("proxy.shared-secret"));
-        assertEquals("ws://31.57.34.81:25610/ws", second.getString("clients.minigames.url"));
+        assertEquals("test-shared-secret-do-not-use-in-prod", second.getString("proxy.shared-secret"));
+        assertEquals("ws://127.0.0.1:25610/ws", second.getString("clients.minigames.url"));
         assertEquals("dark", second.getString("web.default-theme"));
     }
 
@@ -86,7 +86,7 @@ class VelocityConfigMigrationTest {
         Files.writeString(directory.resolve("config.yml"), """
                 # broken
                 proxy:
-                  shared-secret: B7_TeYIqrU7Lx23b20DMWsiddgGwCPxi9eyOnCN2zLA
+                  shared-secret: test-other-secret-do-not-use
                   join-timeout-seconds: 60
                 web:
                   server-name: Simple Voice Chat
@@ -97,14 +97,14 @@ class VelocityConfigMigrationTest {
                 {
                   "proxy": {
                     "port": 25607,
-                    "shared_secret": "CkS9khvv6K2n3qZ090W2ls3Psp8QwpV3wjg7DNExdTI",
+                    "shared_secret": "test-shared-secret-do-not-use-in-prod",
                     "bind_address": "0.0.0.0",
                     "join-timeout-seconds": 60,
                     "token-ttl-seconds": 120,
                     "transfer-timeout-seconds": 60
                   },
                   "clients": {
-                    "lobby": { "enabled": true, "url": "ws://31.57.34.74:26525/ws", "verify_ssl": false }
+                    "lobby": { "enabled": true, "url": "ws://127.0.0.1:26525/ws", "verify_ssl": false }
                   },
                   "web": { "server-name": "Borrelbuurt Proxy", "default-language": "nl", "default-theme": "dark" },
                   "ssl": { "type": "none" }
@@ -113,9 +113,9 @@ class VelocityConfigMigrationTest {
 
         VelocityConfigFile config = new VelocityConfigFile(directory.toFile());
         assertEquals(25607, config.getInt("proxy.port", -1));
-        assertEquals("CkS9khvv6K2n3qZ090W2ls3Psp8QwpV3wjg7DNExdTI", config.getString("proxy.shared-secret"));
+        assertEquals("test-shared-secret-do-not-use-in-prod", config.getString("proxy.shared-secret"));
         assertEquals("Borrelbuurt Proxy", config.getString("web.server-name"));
-        assertEquals("ws://31.57.34.74:26525/ws", config.getString("clients.lobby.url"));
+        assertEquals("ws://127.0.0.1:26525/ws", config.getString("clients.lobby.url"));
 
         String yaml = Files.readString(directory.resolve("config.yml"), StandardCharsets.UTF_8);
         assertFalse(yaml.contains("mapType"));
@@ -128,11 +128,11 @@ class VelocityConfigMigrationTest {
                 proxy:
                   bind-address: 0.0.0.0
                   port: 25607
-                  shared-secret: CkS9khvv6K2n3qZ090W2ls3Psp8QwpV3wjg7DNExdTI
+                  shared-secret: test-shared-secret-do-not-use-in-prod
                 clients:
                   lobby:
                     enabled: true
-                    url: ws://31.57.34.74:26525/ws
+                    url: ws://127.0.0.1:26525/ws
                     verify-ssl: false
                 web:
                   server-name: Borrelbuurt Proxy

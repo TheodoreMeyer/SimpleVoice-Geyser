@@ -18,6 +18,10 @@ import java.util.function.Supplier;
  * otherwise falls back to the Bukkit global scheduler (Spigot-safe).
  * <p>
  * Paper/Folia APIs are accessed only via reflection so this module can compile against Spigot API.
+ * <p>
+ * {@link #supply} may block the calling thread for up to {@value #DEFAULT_TIMEOUT_SECONDS}s waiting
+ * for the entity thread (used for cross-thread {@code isOnline}/{@code hasPermission} reads).
+ * Prefer fire-and-forget {@code run}/{@code execute} APIs on hot paths when a return value is not required.
  */
 final class EntityThreadAccess {
 

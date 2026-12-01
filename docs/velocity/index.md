@@ -94,7 +94,7 @@ Do this on every backend, with its own port. You will paste the secret in after 
 - `server.bind-address` decides who can reach the backend's voice page. Use `127.0.0.1` when the proxy is on the same machine. When the proxy is on another machine, leave it at `0.0.0.0` and use the firewall to allow only the proxy's address.
 - `proxy.enabled: true` tells the backend it sits behind the proxy.
 - `proxy.control-url` is the proxy's address and port, with `/api/player-state` on the end. It is **not** the backend's own address. If players reach the proxy through Nginx or Caddy, the backend can still use the proxy's plain `http` address on the same machine or local network. If the plugin serves HTTPS itself (`ssl.type` is `file`), its port only speaks HTTPS, so use an `https` address here.
-- `proxy.shared-secret` must be exactly the proxy's `proxy.shared_secret` (Step 3). Use the same value on every backend.
+- `proxy.shared-secret` must be exactly the proxy's `proxy.shared-secret` (Step 3). Use the same value on every backend.
 - Leave `server.context-path` at `/`. If you change it, the proxy needs to know. See Step 3.
 - If the plugin serves HTTPS with a self-signed certificate, add `verify-ssl: false` under `proxy`.
 - A backend's config also lists `proxy.token-ttl-seconds`. The backend does not use it. The pass lifetime is set on the proxy.
@@ -103,34 +103,39 @@ Do this on every backend, with its own port. You will paste the secret in after 
 
 ## Step 3: Set up the proxy
 
-Put `Svg-Velocity-<version>.jar` in the proxy's `plugins` folder and start the proxy once. It creates `plugins/svg/config.json` and writes a random secret into it. Stop the proxy before you edit the file, because it only reads the file at start.
+Put `Svg-Velocity-<version>.jar` in the proxy's `plugins` folder and start the proxy once. It creates `plugins/SimpleVoice-Geyser/config.yml` (preferred folder; a legacy `plugins/svg` folder is still recognized and migrated) and writes a random secret into it. You can edit the file while the proxy is running and apply changes with `svg reload` (see [Changing the setup later](#changing-the-setup-later)); stop the proxy first if you prefer a cold edit.
 
-```json
-{
-  "clients": {
-    "default":  { "enabled": true, "url": "ws://127.0.0.1:8001/ws" },
-    "lobby":    { "enabled": true, "url": "ws://127.0.0.1:8001/ws" },
-    "survival": { "enabled": true, "url": "ws://127.0.0.1:8002/ws" }
-  },
-  "proxy": {
-    "bind_address": "0.0.0.0",
-    "port": 8080,
-    "transfer-timeout-seconds": 60,
-    "shared_secret": "the random value created on first start",
-    "token-ttl-seconds": 120
-  },
-  "ssl": {
-    "type": "none",
-    "file": { "cert": "ssl/cert.pem", "key": "ssl/key.pem" }
-  }
-}
+```yaml
+clients:
+  default:
+    enabled: true
+    url: ws://127.0.0.1:8001/ws
+  lobby:
+    enabled: true
+    url: ws://127.0.0.1:8001/ws
+  survival:
+    enabled: true
+    url: ws://127.0.0.1:8002/ws
+
+proxy:
+  bind-address: 0.0.0.0
+  port: 8080
+  transfer-timeout-seconds: 60
+  shared-secret: the random value created on first start
+  token-ttl-seconds: 120
+
+ssl:
+  type: none
+  file:
+    cert: ssl/cert.pem
+    key: ssl/key.pem
 ```
 
 Do this:
 
 1. Make one `clients` entry per server, named exactly as in your `velocity.toml`, with the backend's `url` from Step 2.
 2. Set `proxy.port` to the proxy's voice page port from your plan.
-3. Copy `proxy.shared_secret` into every backend's `proxy.shared-secret`.
+3. Copy `proxy.shared-secret` into every backend's `proxy.shared-secret`.
 4. Start the proxy, then restart the backends.
 
 {% dropdownStart What the clients section means %}
@@ -148,8 +153,8 @@ This is the map from "which server is the player on" to "which backend voice pag
 {% dropdownStart What the proxy section means %}
 
 - `port` is the address players use. It must not clash with anything else on the machine.
-- `bind_address`: `0.0.0.0` lets anyone reach it. Use `127.0.0.1` when Nginx or Caddy runs on the same machine and forwards to it.
-- `shared_secret` is created for you. Treat it like a password: anyone who has it can pretend to be any player. If it leaks, change it on the proxy and on every backend, then restart all of them.
+- `bind-address`: `0.0.0.0` lets anyone reach it. Use `127.0.0.1` when Nginx or Caddy runs on the same machine and forwards to it.
+- `shared-secret` is created for you. Treat it like a password: anyone who has it can pretend to be any player. If it leaks, change it on the proxy and on every backend, then restart all of them.
 - `transfer-timeout-seconds` is how long the proxy waits for a player to arrive on the next server before it drops their voice connection.
 - `token-ttl-seconds` is how long the pass the proxy gives a backend stays valid.
 
@@ -159,9 +164,9 @@ This is the map from "which server is the player on" to "which backend voice pag
 
 Browsers only allow the microphone on HTTPS pages, so a public setup needs it. There are two ways.
 
-**A reverse proxy in front (recommended).** Set `proxy.bind_address` to `127.0.0.1`, then follow [HTTPS and Reverse Proxies]({% project_link install/proxy %}) and point it at the proxy plugin's `proxy.port`.
+**A reverse proxy in front (recommended).** Set `proxy.bind-address` to `127.0.0.1`, then follow [HTTPS and Reverse Proxies]({% project_link install/proxy %}) and point it at the proxy plugin's `proxy.port`.
 
-**HTTPS inside the plugin.** In `config.json` set `ssl.type` to `file`, then point `ssl.file.cert` and `ssl.file.key` at your files. They are read from the plugin's folder. The certificate is a PEM file. The key must be an unencrypted PKCS#8 PEM key. If you have a certificate chain or want automatic renewal, use the reverse proxy instead.
+**HTTPS inside the plugin.** In `config.yml` set `ssl.type` to `file`, then point `ssl.file.cert` and `ssl.file.key` at your files. They are read from the plugin's folder. The certificate is a PEM file. The key must be an unencrypted PKCS#8 PEM key. If you have a certificate chain or want automatic renewal, use the reverse proxy instead.
 
 ## Step 5: Open the firewall
 
@@ -190,7 +195,8 @@ If two backends run on the same machine, give each one a different `port` in Sim
 ## Changing the setup later
 
 - Edit `plugins/SimpleVoice-Geyser/config.yml` on the proxy, then run **`svg reload`** in the Velocity console (or `/svg reload` in-game with `svg.admin`). This is event-intercepted (not a registered Velocity command).
-- Proxy reload re-reads YAML. Jetty restarts only when bind/port/ssl change; `clients.*` / branding / `shared-secret` apply live. If Jetty restarts, connected web clients disconnect and must rejoin.
+- **In-game `/svg reload` on a Velocity network is proxy-only:** the proxy intercepts it and never forwards it to the backend. To reload a backend, run `/svg reload` on that Paper/Folia/Fabric console (or join that server without the proxy intercept — typically use the backend console).
+- Proxy reload re-reads YAML. Jetty restarts only when bind/port/ssl change; `clients.*` / branding / `shared-secret` apply live. Active auth lockouts are preserved across reload. If Jetty restarts, connected web clients disconnect and must rejoin.
 - Backend `/svg reload` is separate: change backend `config.yml` on that Paper/Folia/Fabric server and reload/restart there. Proxy reload does not push backend configs.
 - Updating jars: replace the jar on the proxy and on every backend with the same version, then restart.
 

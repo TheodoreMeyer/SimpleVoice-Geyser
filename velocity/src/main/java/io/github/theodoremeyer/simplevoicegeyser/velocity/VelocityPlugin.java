@@ -109,7 +109,7 @@ public final class VelocityPlugin {
             thread.setDaemon(true);
             return thread;
         });
-        this.passwordStore = new ProxyPasswordStore(dataDir, logger);
+        this.passwordStore = new ProxyPasswordStore(dataDir, logger, this::getFloodgateUsernamePrefix);
         this.sessionManager = new ProxySessionManager(this);
 
         // Register Geyser forms if Geyser is present.
@@ -240,12 +240,15 @@ public final class VelocityPlugin {
         int maxFailures = configFile.getInt("proxy.security.max-auth-failures", 5);
         int failureDuration = configFile.getInt("proxy.security.auth-fail-duration", 3);
         int lockDuration = configFile.getInt("proxy.security.auth-lock-duration", 8);
-        this.authRateLimiter = new AuthRateLimiter(
+        AuthRateLimiter previous = this.authRateLimiter;
+        AuthRateLimiter next = new AuthRateLimiter(
                 maxFailures,
                 Duration.ofMinutes(failureDuration),
                 Duration.ofMinutes(lockDuration),
                 msg -> logger.warn(msg)
         );
+        next.importActiveEntries(previous);
+        this.authRateLimiter = next;
     }
 
     private void startWebFrontend() throws Exception {

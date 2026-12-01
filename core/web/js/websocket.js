@@ -85,7 +85,7 @@ export class SvgWebSocket {
     }
 
     #resetState() {
-        this.#destroyMicEncoder();
+        this.#resetMicNegotiation();
         this._rxBinaryQueue = [];
         this._rxBinaryProcessing = false;
         this.reconnectAttempts = 0;
@@ -94,11 +94,6 @@ export class SvgWebSocket {
         this.waitingForMinecraft = false;
         this.joinTimeoutSeconds = 60;
         this.fatalAuthError = false;
-        this.capabilitiesSent = false;
-        this.micFormatAcknowledged = false;
-        this.micPcmRenegotiationPending = false;
-        this.selectedMicFormat = "pcm16le";
-        this.audioController.setMicTransmissionEnabled(false);
         this.rxBinaryFrames = 0;
         this.rxBinaryBytes = 0;
         this.rxStereoFrames = 0;
@@ -113,12 +108,12 @@ export class SvgWebSocket {
     }
 
     #createSocket() {
+        this.#resetMicNegotiation();
+        this.hasJoined = false;
         if (this.ws) {
             try {
-                this.ws.onopen = null;
-                this.ws.onmessage = null;
-                this.ws.onerror = null;
-                this.ws.onclose = null;
+                // Keep handler refs so obsolete-socket probes in tests/runtime can still fire;
+                // handlers no-op via this.ws !== socket guards after we swap this.ws.
                 if (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING) {
                     this.ws.close();
                 }
@@ -141,11 +136,13 @@ export class SvgWebSocket {
         const wsUrl = new URL("ws", pageUrl);
         wsUrl.protocol = protocol;
 
-        this.ws = new WebSocket(wsUrl.href);
+        const socket = new WebSocket(wsUrl.href);
+        this.ws = socket;
         this.ws.binaryType = "arraybuffer";
         this.fatalAuthError = false;
 
         this.ws.onopen = () => {
+            if (this.ws !== socket) return;
             this.ws.send(JSON.stringify({
                 type: "join",
                 ...this.lastCredentials,
@@ -161,6 +158,7 @@ export class SvgWebSocket {
         };
 
         this.ws.onmessage = async (event) => {
+            if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
             if (typeof event.data === "string") {
                 try {
                     const data = JSON.parse(event.data);
@@ -203,6 +201,7 @@ export class SvgWebSocket {
                             // ignore
                         }
                         await this.#sendCapabilitiesOnce();
+                        if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
                         this.#runEventListeners("statusChange", {
                             connected: true,
                             waitingForMinecraft: false,
@@ -220,7 +219,8 @@ export class SvgWebSocket {
 
                     if (packetType === "capabilities_ack") {
                         Logger.log(`[AudioRX] Server selected transport mode: ${data.selectedMode || "legacy"}`);
-                        await this.#applyMicFormatAck(data.selectedMicFormat);
+                        await this.#applyMicFormatAck(data.selectedMicFormat, socket);
+                        if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
                     }
 
                     if (packetType === "voice_players") {
@@ -291,6 +291,7 @@ export class SvgWebSocket {
         };
 
         this.ws.onclose = (event) => {
+            if (this.ws && this.ws !== socket) return;
             const code = event.code;
             const reason = event.reason || "";
 
@@ -487,6 +488,7 @@ export class SvgWebSocket {
         let audio = {
             protocols: ["legacy"],
             supportsOpusDecoder: false,
+            supportsSenderUuid: false,
             secureContext: !!window.isSecureContext,
             decoder: {opusWasm: false, webCodecs: false},
             micFormats: ["pcm16le"]
@@ -494,13 +496,17 @@ export class SvgWebSocket {
 
         try {
             const caps = await getAudioCapabilities();
+            if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
             const runtime = this.audioController.getAudioRuntime();
             const canUseSvgV2 = caps.supportsSvgV2 && runtime.workletSupported;
             const canDecodeOpus = caps.supportsOpusDecoder && runtime.workletSupported;
-            const supportsMicOpus = await this.#configureMicEncoder();
+            const supportsMicOpus = await this.#configureMicEncoder(socket);
+            if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
             audio = {
                 protocols: canUseSvgV2 ? ["legacy", "svg-v2"] : ["legacy"],
                 supportsOpusDecoder: canDecodeOpus,
+                // Browser decoder understands FLAG_HAS_SENDER; Svg-App without this stays on legacy frames.
+                supportsSenderUuid: canUseSvgV2,
                 secureContext: caps.secureContext,
                 decoder: caps.decoder,
                 micFormats: micFormatsForEncoder(runtime.sampleRate, supportsMicOpus)
@@ -511,6 +517,7 @@ export class SvgWebSocket {
                 `svg-v2=${canUseSvgV2} opusDecoder=${canDecodeOpus} secure=${caps.secureContext}`
             );
         } catch (err) {
+            if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
             this.rxDecoderFallbacks++;
             this.#destroyMicEncoder();
             Logger.log(`[AudioRX] Capability probe failed; sending PCM/legacy capabilities: ${err?.message || err}`);
@@ -521,7 +528,7 @@ export class SvgWebSocket {
         socket.send(JSON.stringify(this.lastCapabilities));
     }
 
-    async #configureMicEncoder() {
+    async #configureMicEncoder(socket) {
         if (this.audioController.getAudioRuntime().sampleRate !== 48000
             || typeof AudioEncoder === "undefined"
             || typeof AudioData === "undefined") {
@@ -531,6 +538,7 @@ export class SvgWebSocket {
         const config = MIC_OPUS_ENCODER_CONFIG;
         try {
             const support = await AudioEncoder.isConfigSupported(config);
+            if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return false;
             if (!support.supported || this.audioController.getAudioRuntime().sampleRate !== 48000) return false;
             this.#destroyMicEncoder();
             const generation = this.micEncoderGeneration;
@@ -568,24 +576,39 @@ export class SvgWebSocket {
             this.micEncoder.configure(support.config || config);
             return true;
         } catch (error) {
+            if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return false;
             this.#destroyMicEncoder();
             Logger.log(`[AudioTX] Opus encoding unavailable: ${error?.message || error}`);
             return false;
         }
     }
 
-    async #applyMicFormatAck(format) {
+    async #applyMicFormatAck(format, socket) {
         this.audioController.setMicTransmissionEnabled(false);
         this.micFormatAcknowledged = false;
         this.selectedMicFormat = micFormatFromAck(format);
-        if (this.selectedMicFormat === "opus" && !this.micEncoder && !await this.#configureMicEncoder()) {
-            await this.#renegotiatePcmMic(new Error("Opus encoder could not be initialized"));
-            return;
+        if (this.selectedMicFormat === "opus" && !this.micEncoder) {
+            const supported = await this.#configureMicEncoder(socket);
+            if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
+            if (!supported) {
+                await this.#renegotiatePcmMic(new Error("Opus encoder could not be initialized"));
+                return;
+            }
         }
         this.micPcmRenegotiationPending = false;
         this.micFormatAcknowledged = true;
         this.audioController.setMicTransmissionEnabled(true);
         Logger.log(`[AudioTX] Server selected microphone format: ${this.selectedMicFormat}`);
+    }
+
+    #resetMicNegotiation() {
+        this.#destroyMicEncoder();
+        this.capabilitiesSent = false;
+        this.lastCapabilities = null;
+        this.micFormatAcknowledged = false;
+        this.micPcmRenegotiationPending = false;
+        this.selectedMicFormat = "pcm16le";
+        this.audioController.setMicTransmissionEnabled(false);
     }
 
     #sendMicFrame({samples, timestamp}) {

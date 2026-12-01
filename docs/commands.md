@@ -144,7 +144,7 @@ Leaves the current voice group.
 * Restarts the Jetty web server so settings such as `server.port`, `server.bind-address`, `server.context-path`, `client.idletimeout`, and web branding take effect.
 * Connected web clients are disconnected and must rejoin.
 * Requires * `svg.admin` permission.
-* **Velocity proxy:** run `svg reload` in the Velocity console (or `/svg reload` in-game with `svg.admin`). Intercepted via command events (not a registered Velocity command), so backend `/svg` tab-complete still works. Reloads `plugins/SimpleVoice-Geyser/config.yml`; Jetty restarts only if bind/port/ssl changed. Does **not** reload backend server configs — reload each backend separately.
+* **Velocity proxy:** run `svg reload` in the Velocity console (or `/svg reload` in-game with `svg.admin`). Intercepted via command events (not a registered Velocity command), so backend `/svg` tab-complete still works. Reloads `plugins/SimpleVoice-Geyser/config.yml`; Jetty restarts only if bind/port/ssl changed. **In-game `/svg reload` via Velocity is proxy-only** — it is never forwarded to a backend. Does **not** reload backend server configs — reload each backend from that server's own console.
 ---
 
 ## /svg checkUpdate

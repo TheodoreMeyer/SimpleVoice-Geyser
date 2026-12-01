@@ -136,13 +136,16 @@ public final class SvgAudioListener {
                     if (Math.abs(pan) > 0.001f) {
                         flags |= AudioByteCompiler.FLAG_HAS_PAN;
                     }
+                    UUID senderUuid = negotiation != null && negotiation.clientSupportsSenderUuid()
+                            ? soundPacket.getSender()
+                            : null;
                     bytes = audioByteCompiler.compileSvgV2Opus(
                             readSequenceNumber(soundPacket),
                             pan,
                             distanceGain,
                             flags,
                             opusData,
-                            soundPacket.getSender()
+                            senderUuid
                     );
                     packetSentSvgV2Count++;
                 } else {

@@ -88,6 +88,8 @@ public final class CapabilitiesPacket implements Packet {
             }
         }
 
+        boolean supportsSenderUuid = audio.optBoolean("supportsSenderUuid", false);
+
         AudioSessionNegotiation negotiation = socket.getAudioNegotiation();
 
         if (negotiation == null) {
@@ -107,7 +109,8 @@ public final class CapabilitiesPacket implements Packet {
                 supportsSvgV2,
                 supportsOpusDecoder,
                 secureContext,
-                supportsOpusMic
+                supportsOpusMic,
+                supportsSenderUuid
         );
 
         if (!socket.enforceMicFormatPolicy()) {

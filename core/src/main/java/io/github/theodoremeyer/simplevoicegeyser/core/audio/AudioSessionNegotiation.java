@@ -16,6 +16,7 @@ public final class AudioSessionNegotiation {
     private volatile boolean clientSupportsLegacy = true;
     private volatile boolean clientSupportsSvgV2 = false;
     private volatile boolean clientSupportsOpusDecoder = false;
+    private volatile boolean clientSupportsSenderUuid = false;
     private volatile boolean secureContext = false;
     private volatile AudioTransportMode selectedMode = AudioTransportMode.LEGACY;
     private volatile MicAudioFormat selectedMicFormat = MicAudioFormat.PCM16LE;
@@ -61,7 +62,8 @@ public final class AudioSessionNegotiation {
     }
 
     /**
-     * Updates the client's capabilities based on the information received from the client.
+     * Compatibility overload for clients without sender UUID capability reporting.
+     *
      * @param supportsLegacy whether the client supports legacy audio transport mode
      * @param supportsSvgV2 whether the client supports SVG-V2 audio transport mode
      * @param supportsOpusDecoder whether the client supports Opus audio decoding
@@ -75,10 +77,38 @@ public final class AudioSessionNegotiation {
             boolean isSecureContext,
             boolean supportsOpusMic
     ) {
+        updateClientCapabilities(
+                supportsLegacy,
+                supportsSvgV2,
+                supportsOpusDecoder,
+                isSecureContext,
+                supportsOpusMic,
+                false
+        );
+    }
+
+    /**
+     * Updates the client's capabilities based on the information received from the client.
+     * @param supportsLegacy whether the client supports legacy audio transport mode
+     * @param supportsSvgV2 whether the client supports SVG-V2 audio transport mode
+     * @param supportsOpusDecoder whether the client supports Opus audio decoding
+     * @param isSecureContext whether the client is in a secure context (e.g., HTTPS)
+     * @param supportsOpusMic whether the client supports Opus microphone format
+     * @param supportsSenderUuid whether the client understands {@code FLAG_HAS_SENDER} / sender UUID on svg-v2 frames
+     */
+    public synchronized void updateClientCapabilities(
+            boolean supportsLegacy,
+            boolean supportsSvgV2,
+            boolean supportsOpusDecoder,
+            boolean isSecureContext,
+            boolean supportsOpusMic,
+            boolean supportsSenderUuid
+    ) {
         clientCapsReceived = true;
         clientSupportsLegacy = supportsLegacy;
         clientSupportsSvgV2 = supportsSvgV2;
         clientSupportsOpusDecoder = supportsOpusDecoder;
+        clientSupportsSenderUuid = supportsSenderUuid;
         secureContext = isSecureContext;
         selectedMicFormat = supportsOpusMic ? MicAudioFormat.OPUS : MicAudioFormat.PCM16LE;
 
@@ -122,6 +152,14 @@ public final class AudioSessionNegotiation {
     }
 
     /**
+     * Returns whether the client reported support for sender UUID on svg-v2 frames.
+     * @return true if the client understands {@code FLAG_HAS_SENDER} / sender UUID bytes
+     */
+    public boolean clientSupportsSenderUuid() {
+        return clientSupportsSenderUuid;
+    }
+
+    /**
      * Returns the number of times the negotiation has fallen back to legacy mode due to client capabilities.
      * @return count of legacy fallbacks during negotiation.
      */
@@ -140,6 +178,7 @@ public final class AudioSessionNegotiation {
                 + " legacy=" + clientSupportsLegacy
                 + " svgV2=" + clientSupportsSvgV2
                 + " opusDecoder=" + clientSupportsOpusDecoder
+                + " senderUuid=" + clientSupportsSenderUuid
                 + " micFormat=" + selectedMicFormat.protocolName()
                 + " micLegacyAllowed=" + allowLegacyMic
                 + " secure=" + secureContext
