@@ -1,7 +1,7 @@
 plugins {
     id 'java'
     id 'java-library'
-    id 'net.fabricmc.fabric-loom' version '1.16-SNAPSHOT'
+    id 'net.fabricmc.fabric-loom' version '1.16.3'
     id 'com.gradleup.shadow' version '9.4.0'
 }
 
