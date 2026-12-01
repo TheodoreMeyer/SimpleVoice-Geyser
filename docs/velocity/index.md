@@ -196,7 +196,7 @@ If two backends run on the same machine, give each one a different `port` in Sim
 ## When something goes wrong
 
 - **"Update required" on the voice page:** the proxy and a backend jar are different versions.
-- **"Proxy backend is not configured for this server":** there is no entry for that server and `default` is disabled, or its entry is `enabled: false`.
+- **"Proxy backend is not configured for this server":** there is no entry for that server and `default` is disabled, or its entry is `enabled: false`. If this appeared when opening the voice page *before* joining Minecraft, update to a build that waits until you are on a backend before resolving `clients.*` (do not fall back to `default` while still connecting).
 - **Login works, then the page closes at once:** the `url` is wrong, the backend is not running, or its `server.port` is different from the port in the `url`. Check the context path too.
 - **"Proxy authentication is disabled or not configured" at login:** that backend has `proxy.enabled: false` or an empty `shared-secret`.
 - **"Proxy authentication failed" at login:** the backend's `shared-secret` is different from the proxy's.

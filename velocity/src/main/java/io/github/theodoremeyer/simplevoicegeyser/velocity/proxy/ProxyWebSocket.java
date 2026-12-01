@@ -258,7 +258,10 @@ public final class ProxyWebSocket {
 
         UUID accountUuid = plugin.getPasswordStore().getUUID(username);
         Player player = findOnlinePlayer(username, accountUuid);
-        if (player != null) {
+        // Must already be on a backend: getCurrentServer() is empty while the
+        // player is still connecting to Velocity, which previously fell back to
+        // clients.default and failed when default was disabled.
+        if (player != null && player.getCurrentServer().isPresent()) {
             completeAuthenticatedJoin(json, player);
             return;
         }
@@ -289,7 +292,7 @@ public final class ProxyWebSocket {
                             return;
                         }
                         Player online = findOnlinePlayer(username, accountUuid);
-                        if (online != null) {
+                        if (online != null && online.getCurrentServer().isPresent()) {
                             finishPendingJoin(online);
                         }
                     } catch (Throwable t) {
@@ -359,9 +362,25 @@ public final class ProxyWebSocket {
     }
 
     private void completeAuthenticatedJoin(JSONObject json, Player player) {
-        String clientName = player.getCurrentServer()
+        Optional<String> serverName = player.getCurrentServer()
                 .map(connection -> connection.getServerInfo().getName())
-                .orElse("default");
+                .map(String::trim)
+                .filter(name -> !name.isEmpty());
+        if (serverName.isEmpty()) {
+            // Race: player appeared on the proxy before a backend was chosen.
+            // Never invent "default" (often disabled); keep waiting instead.
+            sendRaw(
+                    ConnectionStates.MessageType.STATUS,
+                    "Waiting for you to finish joining a server...",
+                    false
+            );
+            if (!pendingJoinActive.get()) {
+                beginPendingJoin(json, player.getUsername(), player.getUniqueId());
+            }
+            return;
+        }
+
+        String clientName = serverName.get();
         String backendUrl = plugin.resolveClientUrl(clientName);
         if (backendUrl == null || backendUrl.isBlank()) {
             sendRaw(ConnectionStates.MessageType.ERROR, "Proxy backend is not configured for this server.", false);

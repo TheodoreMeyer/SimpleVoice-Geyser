@@ -81,9 +81,11 @@ css/v2.css=...
 
 The stored hash represents the version of the file that was last provided by the plugin JAR.
 
-### Entry HTML always refreshes
+### Entry HTML build id
 
-`index.html` (and other entry HTML listed in the plugin’s always-overwrite set) is replaced on each start so the build id / cache-bust stays correct. Other assets still respect `.versioning` hashing: local edits are kept until you delete the file (or wipe `web/`) and let the plugin re-extract.
+`index.html` is **not** force-replaced on every start. Like other assets, local edits are kept via `.versioning` hashing.
+
+On startup the plugin only patches the embedded build markers (`window.BUILD_ID` and `<meta name="build-id">`) so they match the running jar. That avoids `update_required` loops after an upgrade without discarding your markup changes. Delete `index.html` (or wipe `web/`) if you want the full bundled file again.
 
 ## When a File Is Not Modified
 

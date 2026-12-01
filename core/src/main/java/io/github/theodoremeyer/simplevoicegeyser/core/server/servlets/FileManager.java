@@ -19,7 +19,6 @@ import java.util.Enumeration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Properties;
-import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
@@ -32,12 +31,11 @@ class FileManager {
     protected static final String RESOURCE_ROOT = "/web";
 
     /**
-     * Entry HTML embeds {@code BUILD_ID}; always overwrite from the JAR so joins
-     * do not fail with {@code update_required} against a stale disk copy.
+     * Entry HTML embeds {@code BUILD_ID}. We never wipe a customized
+     * {@code index.html}; instead {@link #syncEmbeddedBuildId(File, String)}
+     * patches only the build-id markers so joins stay in sync with the jar.
      */
-    private static final Set<String> ALWAYS_OVERWRITE = Set.of(
-            "index.html"
-    );
+    private static final String ENTRY_HTML = "index.html";
 
     /**
      * Local directory where web files are stored.
@@ -308,17 +306,6 @@ class FileManager {
             String bundledHash = Versioning.hash(bundledData);
 
             /*
-             * Entry HTML carries the jar BUILD_ID used for websocket auth.
-             * Always refresh from the JAR so upgrades cannot leave a stale
-             * build id (which causes an endless "Update required" reload loop).
-             */
-            if (ALWAYS_OVERWRITE.contains(outputPath)) {
-                writeFile(targetFile, bundledData);
-                versioning.setHash(outputPath, bundledHash);
-                return;
-            }
-
-            /*
              * The local file does not exist.
              *
              * Install the bundled version.
@@ -421,6 +408,55 @@ class FileManager {
         } catch (IOException e) {
 
             SvgCore.getLogger().error("Failed to extract resource: " + resourcePath, e);
+        } finally {
+            /*
+             * Keep entry HTML's embedded BUILD_ID aligned with this jar without
+             * replacing the rest of a customized file (even after early returns).
+             */
+            if (ENTRY_HTML.equals(outputPath) && targetFile.isFile()) {
+                try {
+                    syncEmbeddedBuildId(targetFile, SvgCore.BUILD_ID);
+                } catch (IOException e) {
+                    SvgCore.getLogger().warning(
+                            "[Web] Could not sync BUILD_ID in " + outputPath + ": " + e.getMessage()
+                    );
+                }
+            }
+        }
+    }
+
+    /**
+     * Patch only the build-id markers in local entry HTML.
+     *
+     * <p>Preserves server-owner edits to markup/layout while preventing
+     * {@code update_required} loops from a stale {@code window.BUILD_ID} /
+     * {@code <meta name="build-id">} after a plugin upgrade.</p>
+     *
+     * @param targetFile local {@code index.html}
+     * @param buildId    current jar {@link SvgCore#BUILD_ID}
+     */
+    private void syncEmbeddedBuildId(File targetFile, String buildId) throws IOException {
+        if (buildId == null || buildId.isBlank()) {
+            return;
+        }
+
+        String original = Files.readString(targetFile.toPath());
+        String updated = original
+                .replaceAll(
+                        "(?i)(<meta\\s+name=\"build-id\"\\s+content=\")[^\"]*(\")",
+                        "$1" + java.util.regex.Matcher.quoteReplacement(buildId) + "$2"
+                )
+                .replaceAll(
+                        "(window\\.BUILD_ID\\s*=\\s*\")[^\"]*(\")",
+                        "$1" + java.util.regex.Matcher.quoteReplacement(buildId) + "$2"
+                );
+
+        if (!updated.equals(original)) {
+            writeFile(targetFile, updated.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            SvgCore.getLogger().info(
+                    "[Web] Synced BUILD_ID in " + ENTRY_HTML + " to " + buildId
+                            + " (custom markup preserved)."
+            );
         }
     }
 
