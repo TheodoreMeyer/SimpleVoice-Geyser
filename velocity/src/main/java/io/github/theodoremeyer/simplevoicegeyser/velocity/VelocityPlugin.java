@@ -1,6 +1,7 @@
 package io.github.theodoremeyer.simplevoicegeyser.velocity;
 
 import com.google.inject.Inject;
+import com.velocitypowered.api.command.CommandMeta;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
@@ -122,28 +123,86 @@ public final class VelocityPlugin {
                 msg -> logger.warn(msg)
         );
 
-        server.getEventManager().register(
-                this,
-                new VelocityCommand(passwordStore, geyserForms)
-        );
+        VelocityCommand command = new VelocityCommand(this, passwordStore, geyserForms);
+        CommandMeta meta = server.getCommandManager().metaBuilder("svg")
+                .plugin(this)
+                .build();
+        server.getCommandManager().register(meta, command);
+        server.getEventManager().register(this, command);
 
+        try {
+            startWebFrontend();
+        } catch (Exception e) {
+            logger.error("[Proxy] Failed to start web frontend", e);
+        }
+    }
+
+    /**
+     * Reload {@code config.yml} from disk and restart the proxy web frontend so
+     * {@code clients.*}, branding, secrets, bind/port/ssl apply without a full
+     * Velocity restart. Active browser sessions are disconnected.
+     */
+    public synchronized ReloadResult reloadProxy() {
+        try {
+            configFile.reload();
+            ensureProxyDefaults();
+            rebuildAuthRateLimiter();
+
+            if (webFileManager != null) {
+                webFileManager.extractAssets();
+            }
+
+            boolean webRestarted = restartWebFrontend();
+            logger.info("[Proxy] Config reloaded (webRestarted={})", webRestarted);
+            return new ReloadResult(webRestarted, null);
+        } catch (Exception e) {
+            logger.error("[Proxy] Reload failed", e);
+            return new ReloadResult(false, e.getMessage());
+        }
+    }
+
+    public record ReloadResult(boolean webRestarted, String message) {}
+
+    private void rebuildAuthRateLimiter() {
+        int maxFailures = configFile.getInt("proxy.security.max-auth-failures", 5);
+        int failureDuration = configFile.getInt("proxy.security.auth-fail-duration", 3);
+        int lockDuration = configFile.getInt("proxy.security.auth-lock-duration", 8);
+        this.authRateLimiter = new AuthRateLimiter(
+                maxFailures,
+                Duration.ofMinutes(failureDuration),
+                Duration.ofMinutes(lockDuration),
+                msg -> logger.warn(msg)
+        );
+    }
+
+    private void startWebFrontend() throws Exception {
         int port = configFile.getInt("proxy.port", 8080);
         String host = configFile.getString("proxy.bind-address", "0.0.0.0");
         Duration idleTimeout = Duration.ofMinutes(2);
 
+        File certificate = null;
+        File key = null;
+        if ("file".equalsIgnoreCase(configFile.getString("ssl.type", "none"))) {
+            certificate = resolveConfigPath(configFile.getString("ssl.file.cert", "ssl/cert.pem"));
+            key = resolveConfigPath(configFile.getString("ssl.file.key", "ssl/key.pem"));
+        }
+        this.webServer = new ProxyJettyServer(host, port, idleTimeout, certificate, key);
+        webServer.start(this);
+        logger.info("[Proxy] Web frontend started on {}:{}", host, port);
+        logger.info("[Proxy] Serving web client build {}", BuildInfo.BUILD_ID);
+    }
+
+    private boolean restartWebFrontend() {
         try {
-            File certificate = null;
-            File key = null;
-            if ("file".equalsIgnoreCase(configFile.getString("ssl.type", "none"))) {
-                certificate = resolveConfigPath(configFile.getString("ssl.file.cert", "ssl/cert.pem"));
-                key = resolveConfigPath(configFile.getString("ssl.file.key", "ssl/key.pem"));
+            if (webServer != null) {
+                webServer.stop();
+                webServer = null;
             }
-            this.webServer = new ProxyJettyServer(host, port, idleTimeout, certificate, key);
-            webServer.start(this);
-            logger.info("[Proxy] Web frontend started on {}:{}", host, port);
-            logger.info("[Proxy] Serving web client build {}", BuildInfo.BUILD_ID);
+            startWebFrontend();
+            return true;
         } catch (Exception e) {
-            logger.error("[Proxy] Failed to start web frontend", e);
+            logger.error("[Proxy] Failed to restart web frontend after reload", e);
+            return false;
         }
     }
 

@@ -144,6 +144,7 @@ Leaves the current voice group.
 * Restarts the Jetty web server so settings such as `server.port`, `server.bind-address`, `server.context-path`, `client.idletimeout`, and web branding take effect.
 * Connected web clients are disconnected and must rejoin.
 * Requires * `svg.admin` permission.
+* **Velocity proxy:** run `svg reload` in the Velocity console (or `/svg reload` in-game with `svg.admin`). Reloads `plugins/SimpleVoice-Geyser/config.yml` and restarts the proxy web frontend (`clients.*`, branding, `shared-secret`, bind/port/ssl). Does **not** reload backend server configs — reload each backend separately.
 ---
 
 ## /svg checkUpdate
