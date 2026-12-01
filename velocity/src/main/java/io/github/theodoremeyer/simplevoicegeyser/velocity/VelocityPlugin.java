@@ -126,17 +126,30 @@ public final class VelocityPlugin {
                 msg -> logger.warn(msg)
         );
 
-        VelocityCommand command = new VelocityCommand(this, passwordStore, geyserForms);
-        CommandMeta meta = server.getCommandManager().metaBuilder("svg")
-                .plugin(this)
-                .build();
-        server.getCommandManager().register(meta, command);
-        server.getEventManager().register(this, command);
+        try {
+            VelocityCommand command = new VelocityCommand(this, passwordStore, geyserForms);
+            CommandMeta meta = server.getCommandManager().metaBuilder("svg")
+                    .plugin(this)
+                    .build();
+            server.getCommandManager().register(meta, command);
+            server.getEventManager().register(this, command);
+        } catch (Exception e) {
+            // Never block Jetty startup on command registration — that causes public 502s.
+            logger.error("[Proxy] Failed to register /svg command (web will still start)", e);
+        }
 
         try {
+            int port = configFile.getInt("proxy.port", 8080);
+            String host = configFile.getString("proxy.bind-address", "0.0.0.0");
             startWebFrontend();
+            logger.info("[Proxy] Web frontend listening on {}:{} (NPM upstream must match this port)", host, port);
         } catch (Exception e) {
-            logger.error("[Proxy] Failed to start web frontend", e);
+            logger.error(
+                    "[Proxy] Failed to start web frontend — website will 502 until this is fixed. "
+                            + "Check proxy.port in {} (NPM is unchanged; SVG must listen on the same port).",
+                    new File(dataDirectory.toFile(), "config.yml").getAbsolutePath(),
+                    e
+            );
         }
     }
 

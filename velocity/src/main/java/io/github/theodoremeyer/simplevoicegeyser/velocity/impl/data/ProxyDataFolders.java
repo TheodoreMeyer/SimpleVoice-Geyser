@@ -14,6 +14,11 @@ import java.util.stream.Stream;
  * Prefer {@code plugins/SimpleVoice-Geyser} (parity with Spigot/Paper). Keep
  * reading a legacy {@code plugins/svg} folder when that is what already exists,
  * and migrate its contents into the preferred folder when safe.
+ * <p>
+ * Important: if {@code SimpleVoice-Geyser} exists but has <strong>no</strong>
+ * config while {@code svg} still has {@code config.yml}/{@code config.json},
+ * copy from legacy first — otherwise Jetty can start on the default port 8080
+ * while NPM still points at the old allocation port (502 Bad Gateway).
  */
 public final class ProxyDataFolders {
 
@@ -35,22 +40,33 @@ public final class ProxyDataFolders {
         try {
             boolean preferredExists = Files.isDirectory(preferred);
             boolean legacyExists = Files.isDirectory(legacy);
+            boolean preferredHasConfig = hasConfig(preferred);
+            boolean legacyHasConfig = hasConfig(legacy);
 
-            if (preferredExists) {
+            if (preferredExists && preferredHasConfig) {
                 logger.info("[Proxy] Using data folder {}", preferred.toAbsolutePath());
                 return preferred;
             }
 
-            if (legacyExists) {
-                // Migrate legacy svg/ → SimpleVoice-Geyser/ once.
+            if (legacyExists && legacyHasConfig) {
                 Files.createDirectories(preferred);
                 copyTree(legacy, preferred);
                 logger.warn(
-                        "[Proxy] Migrated data folder {} → {}. "
-                                + "You can delete the old '{}' folder after confirming config/accounts/web look right.",
+                        "[Proxy] Migrated data folder {} → {} (config found in legacy '{}'). "
+                                + "Confirm proxy.port still matches your NPM upstream, then you can delete '{}'.",
                         legacy.toAbsolutePath(),
                         preferred.toAbsolutePath(),
+                        LEGACY_FOLDER,
                         LEGACY_FOLDER
+                );
+                return preferred;
+            }
+
+            if (preferredExists) {
+                logger.warn(
+                        "[Proxy] Using {} but no config.yml/config.json was found there yet — "
+                                + "Jetty may bind the default port until config is present.",
+                        preferred.toAbsolutePath()
                 );
                 return preferred;
             }
@@ -69,6 +85,14 @@ public final class ProxyDataFolders {
         }
     }
 
+    private static boolean hasConfig(Path folder) {
+        if (folder == null || !Files.isDirectory(folder)) {
+            return false;
+        }
+        return Files.isRegularFile(folder.resolve("config.yml"))
+                || Files.isRegularFile(folder.resolve("config.json"));
+    }
+
     private static void copyTree(Path source, Path target) throws IOException {
         try (Stream<Path> walk = Files.walk(source)) {
             for (Path path : (Iterable<Path>) walk::iterator) {
@@ -78,7 +102,10 @@ public final class ProxyDataFolders {
                     Files.createDirectories(dest);
                 } else {
                     Files.createDirectories(dest.getParent());
-                    Files.copy(path, dest, StandardCopyOption.REPLACE_EXISTING);
+                    // Don't clobber a newer file already in preferred unless missing.
+                    if (!Files.exists(dest)) {
+                        Files.copy(path, dest, StandardCopyOption.COPY_ATTRIBUTES);
+                    }
                 }
             }
         }
