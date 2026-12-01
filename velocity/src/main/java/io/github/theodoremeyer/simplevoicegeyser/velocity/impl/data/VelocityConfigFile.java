@@ -62,13 +62,34 @@ public class VelocityConfigFile {
     private JSONObject load() {
         try {
             if (yamlFile.exists()) {
-                JSONObject fromYaml = mapToJson(loadYamlMap(Files.readString(yamlFile.toPath(), StandardCharsets.UTF_8)));
+                String rawYaml = Files.readString(yamlFile.toPath(), StandardCharsets.UTF_8);
+                JSONObject fromYaml = mapToJson(loadYamlMap(rawYaml));
+                boolean hadBeanJunk = fromYaml.has("mapType") || fromYaml.has("empty");
                 stripCorruptionArtifacts(fromYaml);
                 if (looksCorruptedOrIncomplete(fromYaml)) {
                     LOGGER.severe(
-                            "config.yml looks corrupted/incomplete (missing proxy.port or clients, "
-                                    + "or contains mapType/empty artifacts). Attempting recovery from config.json.old / config.json."
+                            "config.yml looks corrupted/incomplete after parse "
+                                    + "(hadBeanJunk=" + hadBeanJunk
+                                    + ", keys=" + fromYaml.keySet()
+                                    + ", hasProxyPort=" + (fromYaml.optJSONObject("proxy") != null
+                                    && fromYaml.optJSONObject("proxy").has("port"))
+                                    + ", hasClients=" + (fromYaml.optJSONObject("clients") != null
+                                    && !fromYaml.optJSONObject("clients").isEmpty())
+                                    + ", rawBytes=" + rawYaml.length()
+                                    + "). Attempting recovery from config.json.old / config.json."
                     );
+                    // If the raw file still clearly contains routing keys but the parse tree lost them,
+                    // do NOT clobber it with an older JSON backup — stay on the YAML and log hard.
+                    if (rawLooksLikeValidProxyConfig(rawYaml)) {
+                        LOGGER.severe(
+                                "Raw config.yml still contains proxy/port/clients text but the parsed tree is empty. "
+                                        + "Leaving the file on disk untouched (read-only). Fix YAML indentation/encoding "
+                                        + "or restore from config.yml.broken-* manually."
+                        );
+                        writable = false;
+                        normalizeLegacyKeys(fromYaml);
+                        return fromYaml.isEmpty() ? new JSONObject() : fromYaml;
+                    }
                     JSONObject recovered = tryRecoverFromLegacyJson();
                     if (recovered != null) {
                         backupBrokenYaml();
@@ -163,6 +184,20 @@ public class VelocityConfigFile {
         boolean hasClients = clients != null && !clients.isEmpty();
         // The live failure mode dropped BOTH port and clients; keep valid partial fixtures.
         return !hasPort && !hasClients;
+    }
+
+    /**
+     * Heuristic: raw YAML still mentions the keys operators care about, even if parse failed.
+     */
+    static boolean rawLooksLikeValidProxyConfig(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return false;
+        }
+        String lower = raw.toLowerCase(java.util.Locale.ROOT);
+        boolean mentionsProxy = lower.contains("proxy:");
+        boolean mentionsPort = lower.contains("port:");
+        boolean mentionsClients = lower.contains("clients:");
+        return mentionsProxy && mentionsPort && mentionsClients;
     }
 
     static void stripCorruptionArtifacts(JSONObject root) {
