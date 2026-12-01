@@ -88,8 +88,11 @@ public final class ProxyWebSocket {
                 if (message.startsWith("{")) {
                     try {
                         JSONObject json = new JSONObject(message);
-                        if ("capabilities".equals(json.optString("type", ""))) {
+                        String type = json.optString("type", "");
+                        if ("capabilities".equals(type)) {
                             playerState.setCapabilitiesRequest(new JSONObject(json.toString()));
+                        } else if ("create_group".equals(type) || "join_group".equals(type) || "leave_group".equals(type)) {
+                            rememberGroupIntent(json);
                         }
                     } catch (Exception ignored) {
                     }
@@ -442,6 +445,37 @@ public final class ProxyWebSocket {
             }
         }
         return null;
+    }
+
+    private void rememberGroupIntent(JSONObject json) {
+        if (playerState == null || json == null) {
+            return;
+        }
+        String type = json.optString("type", "");
+        if ("leave_group".equals(type)) {
+            playerState.setGroupIntent(null);
+            return;
+        }
+        String name = json.optString("name", "").trim();
+        if (name.isEmpty()) {
+            return;
+        }
+        String password = json.optString("password", "");
+        String groupType = json.optString("groupType", json.optString("typeName", "isolated"));
+        boolean preferCreate = "create_group".equals(type);
+        // Joining an existing group: keep create preference if we already created this name.
+        ProxyGroupIntent previous = playerState.groupIntent();
+        if (!preferCreate && previous != null && previous.preferCreate()
+                && previous.name().equalsIgnoreCase(name)) {
+            preferCreate = true;
+            if (password.isEmpty()) {
+                password = previous.password();
+            }
+            if (groupType == null || groupType.isBlank()) {
+                groupType = previous.groupType();
+            }
+        }
+        playerState.setGroupIntent(new ProxyGroupIntent(name, password, groupType, preferCreate));
     }
 
     private void sendRaw(ConnectionStates.MessageType type, String message, boolean fatal) {

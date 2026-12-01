@@ -2,8 +2,28 @@ import {SvgLang} from "./utils/lang.js";
 import {bindPasswordReveal} from "./utils/password-reveal.js";
 import {setPlayerIdentityUuid} from "./player-identity.js";
 import {mcHeadsUrl, SKIN_FALLBACK} from "./skin-url.js";
+import {
+    getPlayerPercent,
+    isSpeaking,
+    onSpeakingChange,
+    onVolumesChange,
+    setPlayer
+} from "./audio/receive-volumes.js";
 
 const DEFAULT_AVATAR = SKIN_FALLBACK;
+
+/**
+ * Format amplification like SVC Java: 100% → "0%", 105% → "+5%", 80% → "-20%".
+ * @param {number} percent
+ * @returns {string}
+ */
+function formatAmplification(percent) {
+    const delta = Math.round(percent) - 100;
+    if (delta > 0) {
+        return `+${delta}%`;
+    }
+    return `${delta}%`;
+}
 
 /**
  * SVC-style Groups list + in-group menu for the web client.
@@ -63,9 +83,19 @@ export class GroupsUI {
         this._pendingOpen = null;
         /** @type {string|null} locked group awaiting password */
         this._passwordTarget = null;
+        /** @type {(() => void)|null} */
+        this._unsubSpeaking = null;
+        /** @type {(() => void)|null} */
+        this._unsubVolumes = null;
     }
 
     init() {
+        this._unsubSpeaking = onSpeakingChange(() => this.#refreshSpeakingUi());
+        this._unsubVolumes = onVolumesChange(() => {
+            // Re-render mute badges / slider values without dropping hover focus awkwardly:
+            // only refresh badges if the menu is mounted.
+            this.#refreshVolumeUi();
+        });
         this.leaveBtn?.addEventListener("click", () => {
             this._pendingOpen = null;
             this.leaveGroup();
@@ -400,44 +430,155 @@ export class GroupsUI {
         }
 
         for (const member of this.members) {
-            const row = document.createElement("div");
-            row.className = "svcListRow svcListRowStatic svcMemberRow";
-            if (member.self) {
-                row.classList.add("svcMemberSelf");
-                if (member.uuid) {
-                    // Prefer UUID for skin lookups (Bedrock / Floodgate names).
-                    setPlayerIdentityUuid(member.uuid);
-                }
+            this.menuMembersEl.appendChild(this.#buildMemberRow(member));
+        }
+    }
+
+    /**
+     * @param {{ uuid?: string, name?: string, self?: boolean }} member
+     */
+    #buildMemberRow(member) {
+        const row = document.createElement("div");
+        row.className = "svcListRow svcListRowStatic svcMemberRow";
+        if (member.uuid) {
+            row.dataset.memberUuid = String(member.uuid).toLowerCase();
+        }
+        if (member.self) {
+            row.classList.add("svcMemberSelf");
+            if (member.uuid) {
+                // Prefer UUID for skin lookups (Bedrock / Floodgate names).
+                setPlayerIdentityUuid(member.uuid);
             }
+        }
 
-            const avatar = document.createElement("img");
-            avatar.className = "svcMemberAvatar";
-            avatar.alt = "";
-            avatar.width = 32;
-            avatar.height = 32;
-            avatar.src = member.uuid
-                ? mcHeadsUrl(member.uuid, "avatar", 32)
-                : DEFAULT_AVATAR;
-            avatar.onerror = () => {
-                avatar.onerror = null;
-                avatar.src = DEFAULT_AVATAR;
-            };
+        const avatarWrap = document.createElement("span");
+        avatarWrap.className = "svcMemberAvatarWrap";
 
-            const name = document.createElement("span");
-            name.className = "svcListLabel mcTextStyle2";
-            name.textContent = member.name || "?";
+        const avatar = document.createElement("img");
+        avatar.className = "svcMemberAvatar";
+        avatar.alt = "";
+        avatar.width = 32;
+        avatar.height = 32;
+        avatar.src = member.uuid
+            ? mcHeadsUrl(member.uuid, "avatar", 32)
+            : DEFAULT_AVATAR;
+        avatar.onerror = () => {
+            avatar.onerror = null;
+            avatar.src = DEFAULT_AVATAR;
+        };
+        avatarWrap.appendChild(avatar);
 
-            row.appendChild(avatar);
-            row.appendChild(name);
+        const muteBadge = document.createElement("span");
+        muteBadge.className = "svcMemberMuteBadge";
+        muteBadge.setAttribute("aria-hidden", "true");
+        avatarWrap.appendChild(muteBadge);
 
-            if (member.self) {
-                const you = document.createElement("span");
-                you.className = "svcGroupBadge svcGroupBadgeJoined mcTextStyle1";
-                you.textContent = SvgLang.string("groupYouBadge") || "You";
-                row.appendChild(you);
+        const name = document.createElement("span");
+        name.className = "svcListLabel mcTextStyle2";
+        name.textContent = member.name || "?";
+
+        row.appendChild(avatarWrap);
+        row.appendChild(name);
+
+        if (member.self) {
+            const you = document.createElement("span");
+            you.className = "svcGroupBadge svcGroupBadgeJoined mcTextStyle1";
+            you.textContent = SvgLang.string("groupYouBadge") || "You";
+            row.appendChild(you);
+        } else if (member.uuid) {
+            row.classList.add("svcMemberRowInteractive");
+            row.appendChild(this.#buildHoverVolume(member.uuid, member.name || "?"));
+        }
+
+        this.#applyMemberUiState(row, member.uuid, !!member.self);
+        return row;
+    }
+
+    /**
+     * @param {string} uuid
+     * @param {string} displayName
+     */
+    #buildHoverVolume(uuid, displayName) {
+        const panel = document.createElement("div");
+        panel.className = "svcMemberVolume";
+
+        const ampLabel = document.createElement("span");
+        ampLabel.className = "mcTextStyle1 svcMemberVolumeAmp";
+        const percent = getPlayerPercent(uuid);
+        const updateAmp = (p) => {
+            const prefix = SvgLang.string("volumeAmplificationPrefix") || "Amplification: ";
+            ampLabel.textContent = `${prefix}${formatAmplification(p)}`;
+        };
+        updateAmp(percent);
+
+        const slider = document.createElement("input");
+        slider.type = "range";
+        slider.className = "volumeSlider svcMcSlider svcMemberVolumeSlider";
+        slider.min = "0";
+        slider.max = "400";
+        slider.value = String(percent);
+        slider.setAttribute("aria-label", `Volume ${displayName}`);
+        slider.addEventListener("input", () => {
+            const value = Number(slider.value) || 0;
+            updateAmp(value);
+            // SVC-style mute: 0% only — clear muted flag and persist locally.
+            setPlayer(uuid, value, false, { notify: true });
+        });
+        // Keep hover panel open while dragging.
+        slider.addEventListener("pointerdown", (e) => e.stopPropagation());
+
+        panel.appendChild(ampLabel);
+        panel.appendChild(slider);
+        return panel;
+    }
+
+    /**
+     * @param {HTMLElement} row
+     * @param {string|undefined} uuid
+     * @param {boolean} self
+     */
+    #applyMemberUiState(row, uuid, self) {
+        const avatar = row.querySelector(".svcMemberAvatar");
+        if (avatar) {
+            avatar.classList.toggle("svcMemberSpeaking", !!(uuid && isSpeaking(uuid)));
+        }
+        const muted = !self && !!uuid && getPlayerPercent(uuid) <= 0;
+        row.classList.toggle("svcMemberMuted", muted);
+        const slider = row.querySelector(".svcMemberVolumeSlider");
+        const amp = row.querySelector(".svcMemberVolumeAmp");
+        if (slider instanceof HTMLInputElement && uuid) {
+            const percent = getPlayerPercent(uuid);
+            if (document.activeElement !== slider) {
+                slider.value = String(percent);
             }
+            if (amp) {
+                const prefix = SvgLang.string("volumeAmplificationPrefix") || "Amplification: ";
+                amp.textContent = `${prefix}${formatAmplification(percent)}`;
+            }
+        }
+    }
 
-            this.menuMembersEl.appendChild(row);
+    #refreshSpeakingUi() {
+        if (!this.menuMembersEl) {
+            return;
+        }
+        for (const row of this.menuMembersEl.querySelectorAll(".svcMemberRow")) {
+            const uuid = row.getAttribute("data-member-uuid");
+            const avatar = row.querySelector(".svcMemberAvatar");
+            if (avatar) {
+                avatar.classList.toggle("svcMemberSpeaking", !!(uuid && isSpeaking(uuid)));
+            }
+        }
+    }
+
+    #refreshVolumeUi() {
+        if (!this.menuMembersEl) {
+            return;
+        }
+        for (const row of this.menuMembersEl.querySelectorAll(".svcMemberRow")) {
+            const uuid = row.getAttribute("data-member-uuid") || undefined;
+            const self = row.classList.contains("svcMemberSelf");
+            this.#applyMemberUiState(/** @type {HTMLElement} */ (row), uuid, self);
         }
     }
 }

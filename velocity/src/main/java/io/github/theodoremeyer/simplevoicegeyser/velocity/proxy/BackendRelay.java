@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 /**
  * Bridges a browser WebSocket session to the WebSocket of a SimpleVoice-Geyser
@@ -24,6 +25,7 @@ public final class BackendRelay {
     private static final int MAX_MESSAGE_SIZE = 1024 * 1024;
     private final Session clientSession;
     private final Logger logger;
+    private final Consumer<String> onBackendText;
     private static final HttpClient HTTP_CLIENT = HttpClient.newHttpClient();
     private final AtomicLong connectionIdCounter = new AtomicLong();
     private volatile WebSocket backendSocket;
@@ -43,8 +45,20 @@ public final class BackendRelay {
      * @param logger        logger used for diagnostics
      */
     public BackendRelay(Session clientSession, Logger logger) {
+        this(clientSession, logger, null);
+    }
+
+    /**
+     * Create a relay for the given browser session with a backend text hook.
+     *
+     * @param clientSession the browser WebSocket session to serve
+     * @param logger        logger used for diagnostics
+     * @param onBackendText optional callback for complete backend text frames (before/alongside client forward)
+     */
+    public BackendRelay(Session clientSession, Logger logger, Consumer<String> onBackendText) {
         this.clientSession = clientSession;
         this.logger = logger;
+        this.onBackendText = onBackendText;
     }
 
     /**
@@ -226,7 +240,20 @@ public final class BackendRelay {
             textSize += data.length();
             if (last) {
                 String text = textBuffer.toString(); textBuffer.setLength(0); textSize = 0;
-                if (connectionId == currentConnectionId) try { clientSession.getRemote().sendString(text); } catch (Exception e) { logger.debug("Failed to forward backend text frame", e); }
+                if (connectionId == currentConnectionId) {
+                    if (onBackendText != null) {
+                        try {
+                            onBackendText.accept(text);
+                        } catch (Exception e) {
+                            logger.debug("Backend text hook failed", e);
+                        }
+                    }
+                    try {
+                        clientSession.getRemote().sendString(text);
+                    } catch (Exception e) {
+                        logger.debug("Failed to forward backend text frame", e);
+                    }
+                }
             }
             socket.request(1); return CompletableFuture.completedFuture(null);
         }

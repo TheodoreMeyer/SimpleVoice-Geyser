@@ -20,6 +20,14 @@ const heardNames = new Map();
 /** @type {Set<() => void>} */
 const changeListeners = new Set();
 
+/** @type {Map<string, number>} uuid -> last speaking timestamp (ms) */
+const speakingUntil = new Map();
+
+/** @type {Set<() => void>} */
+const speakingListeners = new Set();
+
+const SPEAKING_HOLD_MS = 280;
+
 /**
  * Normalize UUID strings so roster + audio-frame keys match.
  * @param {string|null|undefined} uuid
@@ -335,6 +343,7 @@ export function noteHeard(uuid, fallbackName) {
     if (!id) {
         return;
     }
+    markSpeaking(id);
     const fromRoster = rosterNames.get(id);
     if (fromRoster && !isPlaceholderName(fromRoster, id)) {
         if (heardNames.get(id) !== fromRoster) {
@@ -349,6 +358,71 @@ export function noteHeard(uuid, fallbackName) {
         heardNames.set(id, next);
         notifyUiOnly();
     }
+}
+
+/**
+ * Mark a player as currently speaking (short hold window for UI borders).
+ * @param {string|null|undefined} uuid
+ */
+export function markSpeaking(uuid) {
+    const id = normalizeUuid(uuid);
+    if (!id) {
+        return;
+    }
+    const until = Date.now() + SPEAKING_HOLD_MS;
+    const wasSpeaking = (speakingUntil.get(id) || 0) > Date.now();
+    speakingUntil.set(id, until);
+    if (!wasSpeaking) {
+        notifySpeakingListeners();
+    }
+    window.setTimeout(() => {
+        if ((speakingUntil.get(id) || 0) <= Date.now()) {
+            speakingUntil.delete(id);
+            notifySpeakingListeners();
+        }
+    }, SPEAKING_HOLD_MS + 20);
+}
+
+/**
+ * @param {string|null|undefined} uuid
+ * @returns {boolean}
+ */
+export function isSpeaking(uuid) {
+    const id = normalizeUuid(uuid);
+    if (!id) {
+        return false;
+    }
+    return (speakingUntil.get(id) || 0) > Date.now();
+}
+
+/** @param {() => void} listener */
+export function onSpeakingChange(listener) {
+    speakingListeners.add(listener);
+    return () => speakingListeners.delete(listener);
+}
+
+function notifySpeakingListeners() {
+    for (const listener of speakingListeners) {
+        try {
+            listener();
+        } catch {
+            // ignore
+        }
+    }
+}
+
+/**
+ * Effective receive percent for UI (0 when muted flag is set).
+ * @param {string|null|undefined} uuid
+ * @returns {number}
+ */
+export function getPlayerPercent(uuid) {
+    const id = normalizeUuid(uuid);
+    if (!id) {
+        return prefs.other.muted ? 0 : clampPercent(prefs.other.percent);
+    }
+    const entry = prefs.players[id] || prefs.players[uuid] || { percent: 100, muted: false };
+    return entry.muted ? 0 : clampPercent(entry.percent);
 }
 
 /**

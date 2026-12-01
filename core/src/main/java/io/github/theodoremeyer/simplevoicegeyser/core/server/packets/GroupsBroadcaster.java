@@ -10,18 +10,46 @@ import org.json.JSONObject;
 
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Broadcasts the SVC group list so web clients can join/leave groups.
  */
 public final class GroupsBroadcaster {
 
+    private static final long DEBOUNCE_MS = 150L;
+    private static final ScheduledExecutorService DEBOUNCE =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "svg-groups-broadcast");
+                t.setDaemon(true);
+                return t;
+            });
+    private static final AtomicReference<ScheduledFuture<?>> pending = new AtomicReference<>();
+
     private GroupsBroadcaster() {}
 
     /**
      * Send a personalized {@code groups} packet to every authenticated websocket.
+     * Coalesces rapid SVC membership events so the web UI still updates promptly
+     * without flooding every connection.
      */
     public static void broadcast() {
+        ScheduledFuture<?> next = DEBOUNCE.schedule(
+                GroupsBroadcaster::broadcastNow,
+                DEBOUNCE_MS,
+                TimeUnit.MILLISECONDS
+        );
+        ScheduledFuture<?> previous = pending.getAndSet(next);
+        if (previous != null) {
+            previous.cancel(false);
+        }
+    }
+
+    private static void broadcastNow() {
         GroupManager manager = SvgCore.getGroupManager();
         if (manager == null || SvgCore.getConnectionManager() == null) {
             return;
