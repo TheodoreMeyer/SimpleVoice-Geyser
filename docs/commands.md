@@ -38,6 +38,7 @@ Sets your personal voice chat password.
 - On Fabric servers, and on networks that use the Velocity proxy, do not add `confirm`. On a Velocity network it would become part of the password.
 - Passwords typed in a command can show up in the console and logs. Bedrock players can run `/svg pswd` or `/svg` without a password to use a form instead.
 - On a Velocity network the password is stored on the proxy and works for every backend.
+- On Velocity, Paper, Purpur and Spigot servers, the password may contain spaces. Fabric does not allow spaces in passwords.
 
 ---
 
