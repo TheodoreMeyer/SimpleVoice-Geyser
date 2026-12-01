@@ -127,4 +127,30 @@ public final class ProxyJettyServer {
     public void stop() throws Exception {
         server.stop();
     }
+
+    /**
+     * @return {@code true} when Jetty has started and is accepting connections
+     */
+    public boolean isRunning() {
+        return server.isRunning() && server.isStarted();
+    }
+
+    /**
+     * @return host:port of the first connector, or {@code unknown} if none
+     */
+    public String listenAddress() {
+        Connector[] connectors = server.getConnectors();
+        if (connectors == null || connectors.length == 0) {
+            return "unknown";
+        }
+        Connector connector = connectors[0];
+        if (connector instanceof ServerConnector serverConnector) {
+            String host = serverConnector.getHost();
+            if (host == null || host.isBlank()) {
+                host = "0.0.0.0";
+            }
+            return host + ":" + serverConnector.getLocalPort();
+        }
+        return connector.getName() != null ? connector.getName() : "unknown";
+    }
 }

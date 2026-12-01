@@ -147,8 +147,9 @@ public final class VelocityPlugin {
     /**
      * Reload {@code config.yml} from disk. {@code clients.*}, branding, secrets and
      * timeouts apply immediately. Jetty is only restarted when bind/port/ssl change
-     * (that disconnects web clients). Avoids needless 502s from stopping the site
-     * on every config tweak.
+     * <em>or</em> when the web server is not actually running (failed boot / dead
+     * connector). Avoids needless 502s from stopping the site on every config tweak,
+     * while still recovering a down frontend without a full Velocity restart.
      */
     public synchronized ReloadResult reloadProxy() {
         try {
@@ -157,6 +158,10 @@ public final class VelocityPlugin {
             String oldSsl = configFile.getString("ssl.type", "none");
             String oldCert = configFile.getString("ssl.file.cert", "ssl/cert.pem");
             String oldKey = configFile.getString("ssl.file.key", "ssl/key.pem");
+
+            File configPath = new File(dataDirectory.toFile(), "config.yml");
+            logger.info("[Proxy] Reloading config from {}", configPath.getAbsolutePath());
+            warnIfLegacyConfigAlsoPresent();
 
             configFile.reload();
             ensureProxyDefaults();
@@ -172,12 +177,13 @@ public final class VelocityPlugin {
             String newCert = configFile.getString("ssl.file.cert", "ssl/cert.pem");
             String newKey = configFile.getString("ssl.file.key", "ssl/key.pem");
 
-            boolean needsWebRestart = webServer == null
-                    || !oldHost.equals(newHost)
+            boolean webDown = webServer == null || !webServer.isRunning();
+            boolean networkChanged = !oldHost.equals(newHost)
                     || oldPort != newPort
                     || !oldSsl.equalsIgnoreCase(newSsl)
                     || !oldCert.equals(newCert)
                     || !oldKey.equals(newKey);
+            boolean needsWebRestart = webDown || networkChanged;
 
             String listenSummary = newHost + ":" + newPort;
             if (!configFile.has("proxy.port")) {
@@ -186,24 +192,41 @@ public final class VelocityPlugin {
                                 + "NPM will 502 if it still targets another allocation port.",
                         newPort
                 );
+            } else {
+                logger.info("[Proxy] Config proxy.port={} bind-address={} (NPM upstream must match)", newPort, newHost);
             }
 
             if (!needsWebRestart) {
+                String actual = webServer.listenAddress();
                 logger.info(
-                        "[Proxy] Config reloaded (clients/web/secrets apply live; web still on {})",
+                        "[Proxy] Config reloaded (clients/web/secrets apply live; web still on {} / actual {})",
+                        listenSummary,
+                        actual
+                );
+                return new ReloadResult(false, "Web server left running on " + actual
+                        + " (config " + listenSummary + ") — clients/branding/secret already apply.");
+            }
+
+            if (webDown && !networkChanged) {
+                logger.warn(
+                        "[Proxy] Web frontend was down — forcing Jetty (re)start on {} without Velocity restart",
                         listenSummary
                 );
-                return new ReloadResult(false, "Web server left running on " + listenSummary
-                        + " — clients/branding/secret already apply.");
             }
 
             boolean webRestarted = restartWebFrontend();
-            logger.info("[Proxy] Config reloaded (webRestarted={}, listen={})", webRestarted, listenSummary);
+            String actual = webServer != null && webServer.isRunning() ? webServer.listenAddress() : "down";
+            logger.info(
+                    "[Proxy] Config reloaded (webRestarted={}, configListen={}, actual={})",
+                    webRestarted,
+                    listenSummary,
+                    actual
+            );
             return new ReloadResult(
                     webRestarted,
                     webRestarted
-                            ? "Web server now listening on " + listenSummary
-                            : "Bind/port/ssl changed but web restart failed — check console; Velocity restart may be needed."
+                            ? "Web server now listening on " + actual + " (config " + listenSummary + ")"
+                            : "Web restart failed — check console; Velocity restart may be needed."
             );
         } catch (Exception e) {
             logger.error("[Proxy] Reload failed", e);
@@ -236,28 +259,41 @@ public final class VelocityPlugin {
             certificate = resolveConfigPath(configFile.getString("ssl.file.cert", "ssl/cert.pem"));
             key = resolveConfigPath(configFile.getString("ssl.file.key", "ssl/key.pem"));
         }
-        this.webServer = new ProxyJettyServer(host, port, idleTimeout, certificate, key);
-        webServer.start(this);
-        logger.info("[Proxy] Web frontend started on {}:{}", host, port);
+        // Only publish webServer after a successful start. Assigning earlier left a
+        // non-null dead instance so svg reload skipped Jetty and NPM kept 502'ing.
+        ProxyJettyServer next = new ProxyJettyServer(host, port, idleTimeout, certificate, key);
+        next.start(this);
+        this.webServer = next;
+        logger.info("[Proxy] Web frontend started on {} (requested {}:{})", next.listenAddress(), host, port);
         logger.info("[Proxy] Serving web client build {}", BuildInfo.BUILD_ID);
     }
 
     private boolean restartWebFrontend() {
         ProxyJettyServer previous = webServer;
+        webServer = null;
         try {
             if (previous != null) {
-                previous.stop();
-                webServer = null;
+                try {
+                    previous.stop();
+                } catch (Exception stopError) {
+                    logger.warn("[Proxy] Error while stopping previous web frontend (continuing restart)", stopError);
+                }
+                // Give the OS a moment to release the listen port after stop().
+                try {
+                    Thread.sleep(250L);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
             }
             startWebFrontend();
-            return true;
+            return webServer != null && webServer.isRunning();
         } catch (Exception e) {
             logger.error("[Proxy] Failed to restart web frontend after reload", e);
             // Best-effort: bring the site back so NPM does not keep returning 502.
             try {
                 startWebFrontend();
                 logger.warn("[Proxy] Web frontend recovered after failed restart attempt");
-                return true;
+                return webServer != null && webServer.isRunning();
             } catch (Exception recovery) {
                 logger.error("[Proxy] Web frontend recovery also failed — site is down until Velocity restart", recovery);
                 webServer = null;
@@ -579,6 +615,32 @@ public final class VelocityPlugin {
             configFile.set("web.contributors-repo", "TheodoreMeyer/SimpleVoice-Geyser");
         }
         configFile.save();
+    }
+
+    /**
+     * Prefer {@code plugins/SimpleVoice-Geyser}. If a leftover {@code plugins/svg}
+     * config still exists, edits there are ignored — a common cause of “I fixed
+     * the port but reload still 502s”.
+     */
+    private void warnIfLegacyConfigAlsoPresent() {
+        Path pluginsRoot = dataDirectory.getParent();
+        if (pluginsRoot == null) {
+            return;
+        }
+        Path legacy = pluginsRoot.resolve(ProxyDataFolders.LEGACY_FOLDER);
+        Path legacyYaml = legacy.resolve("config.yml");
+        Path legacyJson = legacy.resolve("config.json");
+        if (!dataDirectory.getFileName().toString().equals(ProxyDataFolders.PREFERRED_FOLDER)) {
+            return;
+        }
+        if (java.nio.file.Files.isRegularFile(legacyYaml) || java.nio.file.Files.isRegularFile(legacyJson)) {
+            logger.warn(
+                    "[Proxy] Ignoring leftover config in {} — active file is {}/config.yml. "
+                            + "Edit the SimpleVoice-Geyser copy (or delete the old svg folder).",
+                    legacy.toAbsolutePath(),
+                    dataDirectory.toAbsolutePath()
+            );
+        }
     }
 
     private File resolveConfigPath(String configuredPath) {
