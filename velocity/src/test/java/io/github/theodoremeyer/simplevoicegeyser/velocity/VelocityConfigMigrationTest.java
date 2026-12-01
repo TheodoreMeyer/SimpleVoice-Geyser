@@ -123,6 +123,33 @@ class VelocityConfigMigrationTest {
     }
 
     @Test
+    void reloadKeepsExplicitProxyPort() throws Exception {
+        Files.writeString(directory.resolve("config.yml"), """
+                proxy:
+                  bind-address: 0.0.0.0
+                  port: 25607
+                  shared-secret: CkS9khvv6K2n3qZ090W2ls3Psp8QwpV3wjg7DNExdTI
+                clients:
+                  lobby:
+                    enabled: true
+                    url: ws://31.57.34.74:26525/ws
+                    verify-ssl: false
+                web:
+                  server-name: Borrelbuurt Proxy
+                  default-language: nl
+                ssl:
+                  type: none
+                """, StandardCharsets.UTF_8);
+
+        VelocityConfigFile config = new VelocityConfigFile(directory.toFile());
+        assertEquals(25607, config.getInt("proxy.port", -1));
+        config.reload();
+        assertEquals(25607, config.getInt("proxy.port", -1));
+        assertEquals("Borrelbuurt Proxy", config.getString("web.server-name"));
+        assertFalse(Files.readString(directory.resolve("config.yml")).contains("mapType"));
+    }
+
+    @Test
     void detectsCorruptionHelpers() {
         JSONObject broken = new JSONObject()
                 .put("mapType", "class java.util.HashMap")

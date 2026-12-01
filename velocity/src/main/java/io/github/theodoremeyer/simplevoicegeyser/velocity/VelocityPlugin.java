@@ -188,17 +188,30 @@ public final class VelocityPlugin {
                     || !oldCert.equals(newCert)
                     || !oldKey.equals(newKey);
 
+            String listenSummary = newHost + ":" + newPort;
+            if (!configFile.has("proxy.port")) {
+                logger.error(
+                        "[Proxy] config.yml has no proxy.port — defaulting to {}. "
+                                + "NPM will 502 if it still targets another allocation port.",
+                        newPort
+                );
+            }
+
             if (!needsWebRestart) {
-                logger.info("[Proxy] Config reloaded (clients/web/secrets apply live; web server kept running)");
-                return new ReloadResult(false, "Web server left running — clients/branding/secret already apply.");
+                logger.info(
+                        "[Proxy] Config reloaded (clients/web/secrets apply live; web still on {})",
+                        listenSummary
+                );
+                return new ReloadResult(false, "Web server left running on " + listenSummary
+                        + " — clients/branding/secret already apply.");
             }
 
             boolean webRestarted = restartWebFrontend();
-            logger.info("[Proxy] Config reloaded (webRestarted={})", webRestarted);
+            logger.info("[Proxy] Config reloaded (webRestarted={}, listen={})", webRestarted, listenSummary);
             return new ReloadResult(
                     webRestarted,
                     webRestarted
-                            ? null
+                            ? "Web server now listening on " + listenSummary
                             : "Bind/port/ssl changed but web restart failed — check console; Velocity restart may be needed."
             );
         } catch (Exception e) {
