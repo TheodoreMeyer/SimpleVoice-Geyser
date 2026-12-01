@@ -153,7 +153,23 @@ public final class ProxyWebSocket {
      */
     @OnWebSocketClose
     public void onClose(int statusCode, String reason) {
-        plugin.getLogger().debug("[Proxy] Session close status=" + statusCode + " reason=" + reason);
+        String who;
+        synchronized (lifecycleLock) {
+            who = playerState != null ? playerState.username() : "unauthenticated";
+        }
+        if (isClientFatalClose(statusCode)) {
+            plugin.getLogger().warn(
+                    "[Proxy] Browser session fatal close for " + who
+                            + " code=" + statusCode
+                            + " reason=" + reason
+            );
+        } else {
+            plugin.getLogger().info(
+                    "[Proxy] Browser session close for " + who
+                            + " code=" + statusCode
+                            + " reason=" + reason
+            );
+        }
         cancelPendingJoin();
         UUID uuid = null;
         synchronized (lifecycleLock) {
@@ -166,6 +182,12 @@ public final class ProxyWebSocket {
         if (uuid != null) {
             plugin.unregisterSession(uuid, this);
         }
+    }
+
+    private static boolean isClientFatalClose(int statusCode) {
+        return statusCode == ConnectionStates.DisconnectCodes.PLAYER_LEAVE.getCode()
+                || statusCode == ConnectionStates.DisconnectCodes.FATAL_ERROR.getCode()
+                || statusCode == ConnectionStates.DisconnectCodes.PACKET_ERROR.getCode();
     }
 
     /**
@@ -186,6 +208,10 @@ public final class ProxyWebSocket {
         cancelPendingJoin();
         synchronized (lifecycleLock) {
             if (playerState != null) {
+                plugin.getLogger().warn(
+                        "[Proxy] Closing browser for " + playerState.username()
+                                + " because the player left the proxy network"
+                );
                 playerState.close(ConnectionStates.DisconnectCodes.PLAYER_LEAVE.getCode(), "left the game");
                 playerState = null;
             }
@@ -217,6 +243,10 @@ public final class ProxyWebSocket {
 
             if (backendUrl == null || backendUrl.isBlank()) {
                 String message = "Proxy backend is not configured for this server.";
+                plugin.getLogger().warn(
+                        "[Proxy] Fatal disconnect for " + playerState.username()
+                                + ": " + message + " (client=" + clientName + ")"
+                );
                 sendRaw(ConnectionStates.MessageType.ERROR, message, true);
                 playerState.close(ConnectionStates.DisconnectCodes.FATAL_ERROR.getCode(), message);
                 return;
@@ -548,6 +578,15 @@ public final class ProxyWebSocket {
             return;
         }
 
+        if (fatal) {
+            String who = playerState != null ? playerState.username() : "unauthenticated";
+            plugin.getLogger().warn(
+                    "[Proxy] Fatal to browser for " + who
+                            + " type=" + type.getJsonString()
+                            + " message=" + message
+            );
+        }
+
         JSONObject json = new JSONObject();
         // Wire string ("status"), not enum name ("STATUS"), so the web client matches.
         json.put("type", type.getJsonString());
@@ -557,7 +596,7 @@ public final class ProxyWebSocket {
         try {
             session.getRemote().sendString(json.toString());
         } catch (IOException e) {
-            plugin.getLogger().debug("[Proxy] Failed to send raw packet", e);
+            plugin.getLogger().warn("[Proxy] Failed to send raw packet", e);
         }
     }
 }
