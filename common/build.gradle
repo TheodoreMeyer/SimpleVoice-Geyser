@@ -1,0 +1,29 @@
+plugins {
+    id 'java'
+    id 'java-library'
+}
+
+dependencies {
+    // Shared by core backends and the Velocity proxy (keep this module free of
+    // platform APIs: no Paper/Velocity/VoiceChat/Geyser).
+    api("org.json:json:20260522")
+
+    // Servlet helpers for static asset responses (ResourceServlet parity).
+    implementation("org.eclipse.jetty:jetty-servlet:11.0.25")
+
+    testImplementation(platform("org.junit:junit-bom:5.12.2"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+tasks.withType(Jar).configureEach {
+    archiveBaseName.set("Svg-Common")
+}
+
+java {
+    withSourcesJar()
+}

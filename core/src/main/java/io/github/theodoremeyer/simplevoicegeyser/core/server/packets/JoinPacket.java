@@ -4,7 +4,7 @@ import de.maxhenkel.voicechat.api.Group;
 import de.maxhenkel.voicechat.api.VoicechatConnection;
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 import io.github.theodoremeyer.simplevoicegeyser.core.api.sender.SvgPlayer;
-import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.ConnectionStates;
+import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.SvgConnection;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth.AuthException;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth.AuthResponse;
@@ -253,7 +253,7 @@ public final class JoinPacket implements Packet {
         player.sendMessage(SvgCore.getPrefix() + "Connected!");
 
         // Include uuid/username so the web UI can resolve Bedrock/Floodgate skins
-        // without a Mojang name lookup (dotted Floodgate names → Steve on mc-heads).
+        // without a Mojang name lookup (dotted Floodgate names ? Steve on mc-heads).
         JSONObject connectedStatus = new JSONObject();
         connectedStatus.put("type", ConnectionStates.MessageType.STATUS.getJsonString());
         connectedStatus.put(

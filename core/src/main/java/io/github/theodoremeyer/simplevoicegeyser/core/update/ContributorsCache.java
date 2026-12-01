@@ -1,5 +1,6 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.update;
 
+import io.github.theodoremeyer.simplevoicegeyser.common.web.ContributorsLogic;
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -14,11 +15,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.Locale;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.regex.Pattern;
 
 /**
  * Fetches GitHub contributors for the public join-page showcase.
@@ -29,38 +27,8 @@ import java.util.regex.Pattern;
 public final class ContributorsCache {
 
     /** Fallback {@code owner/repo} when {@code client.web.contributors-repo} is invalid. */
-    public static final String DEFAULT_REPO = "TheodoreMeyer/SimpleVoice-Geyser";
+    public static final String DEFAULT_REPO = ContributorsLogic.DEFAULT_REPO;
     private static final long CACHE_TTL_MS = 24L * 60L * 60L * 1000L;
-    private static final Pattern BOT_SUFFIX = Pattern.compile(".*\\[bot]$", Pattern.CASE_INSENSITIVE);
-
-    /** Logins / substrings that should never appear in the public credit reel. */
-    private static final Set<String> BLOCKED_LOGINS = Set.of(
-            "dependabot",
-            "dependabot[bot]",
-            "github-actions",
-            "github-actions[bot]",
-            "renovate",
-            "renovate[bot]",
-            "imgbot",
-            "imgbot[bot]",
-            "cursor",
-            "cursor-ai",
-            "cursor[bot]",
-            "cursoragent",
-            "copilot",
-            "copilot-swe-agent",
-            "copilot-swe-agent[bot]",
-            "chatgpt",
-            "openai",
-            "claude",
-            "anthropic",
-            "gemini",
-            "devin-ai",
-            "devon",
-            "aider",
-            "swe-agent",
-            "openhands"
-    );
 
     private static final AtomicReference<JSONObject> SNAPSHOT = new AtomicReference<>();
     private static volatile boolean refreshInFlight;
@@ -143,7 +111,7 @@ public final class ContributorsCache {
         }
         refreshInFlight = true;
         try {
-            String repo = normalizeRepo(SvgCore.getConfig().WEB_CONTRIBUTORS_REPO.get());
+            String repo = ContributorsLogic.normalizeRepo(SvgCore.getConfig().WEB_CONTRIBUTORS_REPO.get());
             String url = "https://api.github.com/repos/" + repo + "/contributors?per_page=100&anon=false";
 
             HttpClient client = HttpClient.newBuilder()
@@ -168,25 +136,7 @@ public final class ContributorsCache {
             }
 
             JSONArray raw = new JSONArray(response.body());
-            JSONArray people = new JSONArray();
-            for (int i = 0; i < raw.length(); i++) {
-                JSONObject row = raw.optJSONObject(i);
-                if (row == null) {
-                    continue;
-                }
-                String login = row.optString("login", "").trim();
-                String type = row.optString("type", "");
-                int contributions = row.optInt("contributions", 0);
-                if (!isAllowedHuman(login, type) || contributions <= 0) {
-                    continue;
-                }
-                JSONObject person = new JSONObject();
-                person.put("login", login);
-                person.put("avatarUrl", row.optString("avatar_url", ""));
-                person.put("profileUrl", row.optString("html_url", "https://github.com/" + login));
-                person.put("commits", contributions);
-                people.put(person);
-            }
+            JSONArray people = ContributorsLogic.mapContributors(raw);
 
             JSONObject payload = new JSONObject();
             payload.put("repo", repo);
@@ -209,49 +159,7 @@ public final class ContributorsCache {
     }
 
     static boolean isAllowedHuman(String login, String type) {
-        if (login == null || login.isBlank()) {
-            return false;
-        }
-        if (type != null && !type.isBlank() && !"User".equalsIgnoreCase(type)) {
-            return false;
-        }
-        String lower = login.toLowerCase(Locale.ROOT);
-        if (BOT_SUFFIX.matcher(lower).matches() || lower.endsWith("-bot")) {
-            return false;
-        }
-        if (BLOCKED_LOGINS.contains(lower)) {
-            return false;
-        }
-        for (String blocked : BLOCKED_LOGINS) {
-            if (lower.contains(blocked) && (blocked.contains("bot") || blocked.contains("ai")
-                    || blocked.contains("cursor") || blocked.contains("copilot")
-                    || blocked.contains("chatgpt") || blocked.contains("openai")
-                    || blocked.contains("claude") || blocked.contains("anthropic"))) {
-                return false;
-            }
-        }
-        // Extra guard: anything that literally says "cursor" + "ai"
-        return !(lower.contains("cursor") && lower.contains("ai"));
-    }
-
-    private static String normalizeRepo(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return DEFAULT_REPO;
-        }
-        String repo = raw.trim();
-        if (repo.startsWith("https://github.com/")) {
-            repo = repo.substring("https://github.com/".length());
-        }
-        if (repo.endsWith(".git")) {
-            repo = repo.substring(0, repo.length() - 4);
-        }
-        while (repo.endsWith("/")) {
-            repo = repo.substring(0, repo.length() - 1);
-        }
-        if (!repo.contains("/") || repo.split("/").length != 2) {
-            return DEFAULT_REPO;
-        }
-        return repo;
+        return ContributorsLogic.isAllowedHuman(login, type);
     }
 
     private static Path cacheFile() {

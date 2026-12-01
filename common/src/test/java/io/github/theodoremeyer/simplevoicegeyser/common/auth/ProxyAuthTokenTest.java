@@ -1,4 +1,4 @@
-package io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth;
+package io.github.theodoremeyer.simplevoicegeyser.common.auth;
 
 import org.junit.jupiter.api.Test;
 
@@ -38,7 +38,6 @@ class ProxyAuthTokenTest {
     @Test
     void rejectsExpiredAndIncorrectlySignedTokensWhileAllowingDistinctTokens() {
         String expired = ProxyAuthToken.create(UUID.randomUUID(), "player", SECRET, Duration.ZERO);
-        // A zero TTL is deliberately normalized to one second; wait until it is definitely expired.
         try {
             Thread.sleep(1100);
         } catch (InterruptedException e) {

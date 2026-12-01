@@ -1,5 +1,6 @@
 package io.github.theodoremeyer.simplevoicegeyser.velocity.proxy;
 
+import io.github.theodoremeyer.simplevoicegeyser.common.web.WebBrandingJson;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.VelocityPlugin;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
@@ -23,14 +24,15 @@ public final class ProxyWebConfigServlet extends HttpServlet {
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-        JSONObject json = new JSONObject();
-        json.put("defaultLanguage", plugin.getWebDefaultLanguage());
-        json.put("serverName", plugin.getWebServerName());
-        json.put("tagline", plugin.getWebTagline());
-        json.put("joinTimeoutSeconds", plugin.getJoinTimeoutSeconds());
-        json.put("showContributors", plugin.isShowContributors());
-        json.put("defaultTheme", plugin.getWebDefaultTheme());
-        json.put("floodgateUsernamePrefix", plugin.getFloodgateUsernamePrefix());
+        JSONObject json = WebBrandingJson.toJson(new WebBrandingJson.Settings(
+                plugin.getWebDefaultLanguage(),
+                plugin.getWebServerName(),
+                plugin.getWebTagline(),
+                plugin.getJoinTimeoutSeconds(),
+                plugin.isShowContributors(),
+                plugin.getWebDefaultTheme(),
+                plugin.getFloodgateUsernamePrefix()
+        ));
 
         byte[] body = json.toString().getBytes(StandardCharsets.UTF_8);
         resp.setStatus(HttpServletResponse.SC_OK);

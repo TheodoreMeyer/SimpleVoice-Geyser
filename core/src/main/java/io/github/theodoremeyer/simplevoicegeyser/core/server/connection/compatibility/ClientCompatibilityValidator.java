@@ -1,6 +1,6 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.server.connection.compatibility;
 
-import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.ConnectionStates;
+import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import org.json.JSONObject;
 
 /**

@@ -1,6 +1,7 @@
 package io.github.theodoremeyer.simplevoicegeyser.velocity.proxy;
 
 import com.velocitypowered.api.proxy.Player;
+import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.VelocityPlugin;
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.eclipse.jetty.websocket.api.Session;

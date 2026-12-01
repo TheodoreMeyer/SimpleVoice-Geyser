@@ -1,5 +1,6 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.server.servlets;
 
+import io.github.theodoremeyer.simplevoicegeyser.common.web.WebBrandingJson;
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 import io.github.theodoremeyer.simplevoicegeyser.core.geyser.GeyserHook;
 import jakarta.servlet.http.HttpServlet;
@@ -20,46 +21,15 @@ public final class WebConfigServlet extends HttpServlet {
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-        String defaultLanguage = SvgCore.getConfig().WEB_DEFAULT_LANGUAGE.get();
-        if (defaultLanguage == null || defaultLanguage.isBlank()) {
-            defaultLanguage = "en";
-        } else {
-            defaultLanguage = defaultLanguage.trim().toLowerCase();
-        }
-
-        String serverName = SvgCore.getConfig().WEB_SERVER_NAME.get();
-        if (serverName == null || serverName.isBlank()) {
-            serverName = "Simple Voice Chat";
-        }
-
-        String tagline = SvgCore.getConfig().WEB_TAGLINE.get();
-        if (tagline == null) {
-            tagline = "";
-        }
-
-        int joinTimeoutSeconds = Math.max(1, SvgCore.getConfig().VC_TIMEOUT.get());
-
-        JSONObject json = new JSONObject();
-        json.put("defaultLanguage", defaultLanguage);
-        json.put("serverName", serverName.trim());
-        json.put("tagline", tagline.trim());
-        json.put("joinTimeoutSeconds", joinTimeoutSeconds);
-        json.put(
-                "showContributors",
-                Boolean.TRUE.equals(SvgCore.getConfig().WEB_SHOW_CONTRIBUTORS.get())
-        );
-
-        String defaultTheme = SvgCore.getConfig().WEB_DEFAULT_THEME.get();
-        if (defaultTheme == null || defaultTheme.isBlank()) {
-            defaultTheme = "light";
-        } else {
-            defaultTheme = defaultTheme.trim().toLowerCase();
-            if (!"light".equals(defaultTheme) && !"dark".equals(defaultTheme)) {
-                defaultTheme = "light";
-            }
-        }
-        json.put("defaultTheme", defaultTheme);
-        json.put("floodgateUsernamePrefix", GeyserHook.getFloodgateUsernamePrefix());
+        JSONObject json = WebBrandingJson.toJson(new WebBrandingJson.Settings(
+                SvgCore.getConfig().WEB_DEFAULT_LANGUAGE.get(),
+                SvgCore.getConfig().WEB_SERVER_NAME.get(),
+                SvgCore.getConfig().WEB_TAGLINE.get(),
+                SvgCore.getConfig().VC_TIMEOUT.get(),
+                Boolean.TRUE.equals(SvgCore.getConfig().WEB_SHOW_CONTRIBUTORS.get()),
+                SvgCore.getConfig().WEB_DEFAULT_THEME.get(),
+                GeyserHook.getFloodgateUsernamePrefix()
+        ));
 
         byte[] body = json.toString().getBytes(StandardCharsets.UTF_8);
         resp.setStatus(HttpServletResponse.SC_OK);

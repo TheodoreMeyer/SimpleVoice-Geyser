@@ -1,4 +1,4 @@
-package io.github.theodoremeyer.simplevoicegeyser.core.server.connection;
+package io.github.theodoremeyer.simplevoicegeyser.common;
 
 /**
  * Class holding enums for different connection states.

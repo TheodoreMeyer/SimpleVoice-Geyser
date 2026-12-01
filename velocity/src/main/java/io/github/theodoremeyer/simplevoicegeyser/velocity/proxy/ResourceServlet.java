@@ -1,12 +1,12 @@
 package io.github.theodoremeyer.simplevoicegeyser.velocity.proxy;
 
+import io.github.theodoremeyer.simplevoicegeyser.common.http.StaticResourceSupport;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.security.MessageDigest;
 
 /**
  * Serves the bundled web client (resources under {@code /web}) and rejects
@@ -52,27 +52,7 @@ public final class ResourceServlet extends HttpServlet {
             resp.setContentType(mime);
 
             byte[] content = in.readAllBytes();
-            serveWithValidation(req, resp, path, content);
+            StaticResourceSupport.serveWithValidation(req, resp, path, content);
         }
-    }
-
-    private static void serveWithValidation(HttpServletRequest req, HttpServletResponse resp,
-                                            String path, byte[] content) throws IOException {
-        if (path.endsWith(".html") || path.endsWith("manifest.json")) {
-            resp.setHeader("Cache-Control", "no-cache");
-        } else {
-            try {
-                String etag = '\"' + java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content)) + '\"';
-                resp.setHeader("Cache-Control", "no-cache");
-                resp.setHeader("ETag", etag);
-                if (etag.equals(req.getHeader("If-None-Match"))) {
-                    resp.setStatus(HttpServletResponse.SC_NOT_MODIFIED);
-                    return;
-                }
-            } catch (java.security.NoSuchAlgorithmException e) {
-                throw new IOException("SHA-256 is unavailable", e);
-            }
-        }
-        resp.getOutputStream().write(content);
     }
 }

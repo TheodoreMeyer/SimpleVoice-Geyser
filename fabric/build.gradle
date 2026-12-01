@@ -25,6 +25,7 @@ dependencies {
     // SHARED CORE
     // =========================
     shadow project(":core")
+    shadow project(":common")
 
     // =========================
     // APIs (compile only)

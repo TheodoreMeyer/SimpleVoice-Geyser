@@ -46,6 +46,7 @@ tasks.shadowJar {
 
     // Include core classes + resources
     from(project(":core").sourceSets.main.output)
+    from(project(":common").sourceSets.main.output)
 
 }
 tasks.withType(Jar).configureEach {

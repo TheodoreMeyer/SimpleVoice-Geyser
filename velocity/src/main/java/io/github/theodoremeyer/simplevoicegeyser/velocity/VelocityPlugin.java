@@ -12,10 +12,10 @@ import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.geyser.GeyserForms;
-import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.auth.ProxyAuthRateLimiter;
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthRateLimiter;
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.ProxyAuthToken;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.data.ProxyPasswordStore;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.data.VelocityConfigFile;
-import io.github.theodoremeyer.simplevoicegeyser.velocity.proxy.ProxyAuthToken;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.proxy.ProxyJettyServer;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.proxy.ProxySessionManager;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.proxy.ProxyWebSocket;
@@ -57,7 +57,7 @@ public final class VelocityPlugin {
     private final Path dataDirectory;
 
     private ProxySessionManager sessionManager;
-    private ProxyAuthRateLimiter authRateLimiter;
+    private AuthRateLimiter authRateLimiter;
     private VelocityConfigFile configFile;
     private ProxyPasswordStore passwordStore;
     private ProxyJettyServer webServer;
@@ -108,11 +108,11 @@ public final class VelocityPlugin {
         int maxFailures = configFile.getInt("proxy.security.max-auth-failures", 5);
         int failureDuration = configFile.getInt("proxy.security.auth-fail-duration", 3);
         int lockDuration = configFile.getInt("proxy.security.auth-lock-duration", 8);
-        this.authRateLimiter = new ProxyAuthRateLimiter(
+        this.authRateLimiter = new AuthRateLimiter(
                 maxFailures,
                 Duration.ofMinutes(failureDuration),
                 Duration.ofMinutes(lockDuration),
-                logger
+                msg -> logger.warn(msg)
         );
 
         server.getEventManager().register(
@@ -213,9 +213,9 @@ public final class VelocityPlugin {
 
     /**
      * Get the authentication rate limiter.
-     * @return the {@link ProxyAuthRateLimiter}
+     * @return the shared auth rate limiter
      */
-    public ProxyAuthRateLimiter getAuthRateLimiter() {
+    public AuthRateLimiter getAuthRateLimiter() {
         return authRateLimiter;
     }
 

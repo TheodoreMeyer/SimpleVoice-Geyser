@@ -1,6 +1,8 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth;
 
 import de.maxhenkel.voicechat.api.VoicechatConnection;
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthRateLimiter;
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.ProxyAuthToken;
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 import io.github.theodoremeyer.simplevoicegeyser.core.api.sender.SvgPlayer;
 import io.github.theodoremeyer.simplevoicegeyser.core.data.PlayerVcPswd;
@@ -38,7 +40,8 @@ public final class ConnectionAuthenticator {
         this.authRateLimiter = new AuthRateLimiter(
                 SvgCore.getConfig().MAX_AUTH_FAILURES.get(),
                 Duration.ofMinutes(SvgCore.getConfig().AUTH_FAILURE_DURATION.get()),
-                Duration.ofMinutes(SvgCore.getConfig().AUTH_LOCK_DURATION.get())
+                Duration.ofMinutes(SvgCore.getConfig().AUTH_LOCK_DURATION.get()),
+                msg -> SvgCore.getLogger().warning(msg)
         );
     }
 

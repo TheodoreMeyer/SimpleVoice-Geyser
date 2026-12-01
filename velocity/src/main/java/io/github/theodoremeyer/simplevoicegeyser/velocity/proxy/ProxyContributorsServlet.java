@@ -1,5 +1,6 @@
 package io.github.theodoremeyer.simplevoicegeyser.velocity.proxy;
 
+import io.github.theodoremeyer.simplevoicegeyser.common.web.ContributorsLogic;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.VelocityPlugin;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,10 +15,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.Locale;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.regex.Pattern;
 
 /**
  * Public JSON for the optional join-page GitHub contributors showcase
@@ -25,15 +23,7 @@ import java.util.regex.Pattern;
  */
 public final class ProxyContributorsServlet extends HttpServlet {
 
-    private static final String DEFAULT_REPO = "TheodoreMeyer/SimpleVoice-Geyser";
     private static final long CACHE_TTL_MS = 24L * 60L * 60L * 1000L;
-    private static final Pattern BOT_SUFFIX = Pattern.compile(".*\\[bot]$", Pattern.CASE_INSENSITIVE);
-    private static final Set<String> BLOCKED_LOGINS = Set.of(
-            "dependabot", "dependabot[bot]", "github-actions", "github-actions[bot]",
-            "renovate", "renovate[bot]", "imgbot", "imgbot[bot]",
-            "cursor", "cursor-ai", "cursor[bot]", "cursoragent",
-            "copilot", "copilot-swe-agent", "copilot-swe-agent[bot]"
-    );
 
     private final VelocityPlugin plugin;
     private final AtomicReference<JSONObject> snapshot = new AtomicReference<>();
@@ -75,7 +65,7 @@ public final class ProxyContributorsServlet extends HttpServlet {
             return cached;
         }
         JSONObject empty = new JSONObject();
-        empty.put("repo", DEFAULT_REPO);
+        empty.put("repo", ContributorsLogic.DEFAULT_REPO);
         empty.put("fetchedAt", 0L);
         empty.put("source", "empty");
         empty.put("contributors", new JSONArray());
@@ -93,7 +83,7 @@ public final class ProxyContributorsServlet extends HttpServlet {
         }
         refreshInFlight = true;
         try {
-            String repo = plugin.getContributorsRepo();
+            String repo = ContributorsLogic.normalizeRepo(plugin.getContributorsRepo());
             String url = "https://api.github.com/repos/" + repo + "/contributors?per_page=100&anon=false";
             HttpClient client = HttpClient.newBuilder()
                     .connectTimeout(Duration.ofSeconds(8))
@@ -112,25 +102,7 @@ public final class ProxyContributorsServlet extends HttpServlet {
                 return null;
             }
             JSONArray raw = new JSONArray(response.body());
-            JSONArray people = new JSONArray();
-            for (int i = 0; i < raw.length(); i++) {
-                JSONObject row = raw.optJSONObject(i);
-                if (row == null) {
-                    continue;
-                }
-                String login = row.optString("login", "").trim();
-                String type = row.optString("type", "");
-                int contributions = row.optInt("contributions", 0);
-                if (!isAllowedHuman(login, type) || contributions <= 0) {
-                    continue;
-                }
-                JSONObject person = new JSONObject();
-                person.put("login", login);
-                person.put("avatarUrl", row.optString("avatar_url", ""));
-                person.put("profileUrl", row.optString("html_url", "https://github.com/" + login));
-                person.put("commits", contributions);
-                people.put(person);
-            }
+            JSONArray people = ContributorsLogic.mapContributors(raw);
             JSONObject payload = new JSONObject();
             payload.put("repo", repo);
             payload.put("fetchedAt", System.currentTimeMillis());
@@ -143,20 +115,6 @@ public final class ProxyContributorsServlet extends HttpServlet {
         } finally {
             refreshInFlight = false;
         }
-    }
-
-    private static boolean isAllowedHuman(String login, String type) {
-        if (login == null || login.isBlank()) {
-            return false;
-        }
-        if (type != null && !type.isBlank() && !"User".equalsIgnoreCase(type)) {
-            return false;
-        }
-        String lower = login.toLowerCase(Locale.ROOT);
-        if (BOT_SUFFIX.matcher(lower).matches() || lower.endsWith("-bot")) {
-            return false;
-        }
-        return !BLOCKED_LOGINS.contains(lower);
     }
 
     private static void writeJson(HttpServletResponse resp, JSONObject json) throws IOException {

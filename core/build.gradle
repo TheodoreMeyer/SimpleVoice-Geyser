@@ -5,12 +5,10 @@ plugins {
 }
 
 dependencies {
+    api(project(":common"))
+
     // password encryption
     implementation("org.mindrot:jbcrypt:0.4")
-
-    // Json
-    // Source: https://mvnrepository.com/artifact/org.json/json
-    implementation("org.json:json:20260522")
 
     // GeyserMC API (provided by platform)
     compileOnly("org.geysermc.geyser:api:${geysermc_api_version}")

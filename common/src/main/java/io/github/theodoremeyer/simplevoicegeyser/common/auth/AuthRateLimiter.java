@@ -1,35 +1,39 @@
-package io.github.theodoremeyer.simplevoicegeyser.velocity.impl.auth;
-
-import org.slf4j.Logger;
+package io.github.theodoremeyer.simplevoicegeyser.common.auth;
 
 import java.time.Duration;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
- * Rolling auth rate limiter for the Velocity proxy authentication endpoints.
+ * Rolling auth rate limiter for browser login endpoints (core and Velocity proxy).
  */
-public final class ProxyAuthRateLimiter {
+public final class AuthRateLimiter {
 
     private final int maxFailures;
     private final long windowMillis;
     private final long lockMillis;
-    private final Logger logger;
+    private final Consumer<String> lockWarn;
 
     private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
 
     /**
      * Creates the limiter.
      *
-     * @param maxFailures max allowed failures in window
-     * @param window      window duration
+     * @param maxFailures  max allowed failures in window
+     * @param window       window duration
      * @param lockDuration lock duration on exceeding max failures
-     * @param logger      logger for warning outputs
+     * @param lockWarn     optional callback when an account is temporarily locked; receives the warning message
      */
-    public ProxyAuthRateLimiter(int maxFailures, Duration window, Duration lockDuration, Logger logger) {
+    public AuthRateLimiter(
+            int maxFailures,
+            Duration window,
+            Duration lockDuration,
+            Consumer<String> lockWarn
+    ) {
         this.maxFailures = maxFailures;
         this.windowMillis = window.toMillis();
         this.lockMillis = lockDuration.toMillis();
-        this.logger = logger;
+        this.lockWarn = lockWarn;
     }
 
     /**
@@ -86,8 +90,10 @@ public final class ProxyAuthRateLimiter {
                 entry.failures = 0;
                 entry.windowStart = now;
 
-                if (logger != null) {
-                    logger.warn("[Authenticator] Account temporarily locked due to failed auth: {}", username);
+                if (lockWarn != null) {
+                    lockWarn.accept(
+                            "[Authenticator] Account temporarily locked due to failed auth: " + username
+                    );
                 }
             }
         }

@@ -1,7 +1,7 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.server.connection.compatibility;
 
 import io.github.theodoremeyer.simplevoicegeyser.core.BuildInfo;
-import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.ConnectionStates;
+import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
 
