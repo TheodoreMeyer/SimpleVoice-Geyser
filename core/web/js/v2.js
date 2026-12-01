@@ -97,7 +97,8 @@ document.getElementById("chatInput").addEventListener("keydown", (event) => {
     }
 });
 
-// Detect connection state to show appropriate section
+// Detect connection state to show appropriate section.
+// Must persist across connect() — connect() clears non-persistent listeners.
 client.webSocketController.addEventListener("statusChange", (status) => {
     if (status.waitingForMinecraft) {
         startPendingJoinCountdown();

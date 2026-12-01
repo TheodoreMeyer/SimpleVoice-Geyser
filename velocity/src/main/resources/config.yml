@@ -1,0 +1,56 @@
+# SimpleVoice-Geyser — Velocity proxy config (YAML, Spigot-style comments).
+# After editing: restart Velocity (proxy /svg reload is not implemented yet).
+
+proxy:
+  # Web UI bind address (0.0.0.0 = all interfaces).
+  bind-address: 0.0.0.0
+
+  # Port browsers / NPM connect to for the SVG website + /ws.
+  port: 8080
+
+  # Seconds a browser session may wait while the player switches backends.
+  transfer-timeout-seconds: 60
+
+  # Seconds to wait after a valid web password for the player to appear on Velocity.
+  join-timeout-seconds: 60
+
+  # Lifetime of proxy→backend auth tokens.
+  token-ttl-seconds: 120
+
+  # Must match every backend plugins/SimpleVoice-Geyser/config.yml → proxy.shared-secret.
+  shared-secret: GENERATED_ON_FIRST_START
+
+  security:
+    max-auth-failures: 5
+    auth-fail-duration: 3
+    auth-lock-duration: 8
+
+# Map Velocity server names (velocity.toml) → backend SVG WebSocket URLs.
+# Use a real host/IP reachable FROM the Velocity process (never 0.0.0.0).
+clients:
+  default:
+    enabled: true
+    url: ws://127.0.0.1:8001/ws
+    verify-ssl: false
+  lobby:
+    enabled: false
+    url: ws://127.0.0.1:8002/ws
+    verify-ssl: false
+
+web:
+  default-language: en
+  server-name: Simple Voice Chat
+  tagline: ""
+  default-theme: light
+  show-contributors: true
+  contributors-repo: TheodoreMeyer/SimpleVoice-Geyser
+
+ssl:
+  # none = plain HTTP (use NPM / reverse proxy for HTTPS). file = PEM on disk.
+  type: none
+  file:
+    cert: ssl/cert.pem
+    key: ssl/key.pem
+
+# Internal schema marker for migrations.
+config-version: "0.2.0"

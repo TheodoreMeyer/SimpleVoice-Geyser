@@ -157,6 +157,7 @@ export class SvgWebSocket {
 
                     if (packetType === "status" && (
                         msg.includes("waiting for you to join minecraft")
+                        || msg.includes("waiting for you to finish joining")
                         || msg.includes("waiting for voice chat")
                     )) {
                         // Keep the socket open; server is holding a pending join until MC/SVC ready.

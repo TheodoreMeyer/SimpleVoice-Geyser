@@ -18,6 +18,7 @@ dependencies {
 
     implementation(project(":common"))
     implementation("org.json:json:20260522")
+    implementation("org.yaml:snakeyaml:2.2")
     implementation("org.mindrot:jbcrypt:0.4")
     implementation("org.eclipse.jetty:jetty-server:11.0.25")
     implementation("org.eclipse.jetty:jetty-servlet:11.0.25")

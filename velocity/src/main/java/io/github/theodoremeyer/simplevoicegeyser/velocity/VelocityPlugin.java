@@ -14,10 +14,13 @@ import com.velocitypowered.api.proxy.ProxyServer;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.geyser.GeyserForms;
 import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthRateLimiter;
 import io.github.theodoremeyer.simplevoicegeyser.common.auth.ProxyAuthToken;
+import io.github.theodoremeyer.simplevoicegeyser.velocity.BuildInfo;
+import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.data.ProxyDataFolders;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.data.ProxyPasswordStore;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.data.VelocityConfigFile;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.proxy.ProxyJettyServer;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.proxy.ProxySessionManager;
+import io.github.theodoremeyer.simplevoicegeyser.velocity.proxy.ProxyWebFileManager;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.proxy.ProxyWebSocket;
 import org.json.JSONObject;
 import org.slf4j.Logger;
@@ -41,7 +44,7 @@ import java.util.concurrent.ScheduledExecutorService;
  */
 @Plugin(
         id = "svg",
-        name = "SVG",
+        name = "SimpleVoice-Geyser",
         description = "Proxy frontend for Simple Voice Geyser.",
         authors = {"TheodoreMeyer", "Pbarrera813"},
         version = "0.1.5",
@@ -54,13 +57,15 @@ public final class VelocityPlugin {
 
     private final ProxyServer server;
     private final Logger logger;
-    private final Path dataDirectory;
+    private final Path injectedDataDirectory;
 
+    private Path dataDirectory;
     private ProxySessionManager sessionManager;
     private AuthRateLimiter authRateLimiter;
     private VelocityConfigFile configFile;
     private ProxyPasswordStore passwordStore;
     private ProxyJettyServer webServer;
+    private ProxyWebFileManager webFileManager;
     private GeyserForms geyserForms;
     private ScheduledExecutorService scheduler;
 
@@ -76,7 +81,7 @@ public final class VelocityPlugin {
     public VelocityPlugin(ProxyServer server, Logger logger, @DataDirectory Path dataDirectory) {
         this.server = server;
         this.logger = logger;
-        this.dataDirectory = dataDirectory;
+        this.injectedDataDirectory = dataDirectory;
     }
 
     /**
@@ -87,13 +92,15 @@ public final class VelocityPlugin {
      */
     @Subscribe
     public void onProxyInitialize(ProxyInitializeEvent event) {
+        this.dataDirectory = ProxyDataFolders.resolve(injectedDataDirectory, logger);
         File dataDir = dataDirectory.toFile();
         if (!dataDir.exists()) {
             dataDir.mkdirs();
         }
 
-        this.configFile = new VelocityConfigFile(new File(dataDir, "config.json"));
+        this.configFile = new VelocityConfigFile(dataDir);
         ensureProxyDefaults();
+        this.webFileManager = new ProxyWebFileManager(dataDir, BuildInfo.BUILD_ID, logger);
         this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "svg-velocity-pending-join");
             thread.setDaemon(true);
@@ -121,7 +128,7 @@ public final class VelocityPlugin {
         );
 
         int port = configFile.getInt("proxy.port", 8080);
-        String host = configFile.getString("proxy.bind_address", "0.0.0.0");
+        String host = configFile.getString("proxy.bind-address", "0.0.0.0");
         Duration idleTimeout = Duration.ofMinutes(2);
 
         try {
@@ -235,8 +242,12 @@ public final class VelocityPlugin {
         return 2;
     }
 
+    public ProxyWebFileManager getWebFileManager() {
+        return webFileManager;
+    }
+
     public boolean isValidControlSecret(String secret) {
-        String configured = configFile.getString("proxy.shared_secret", "");
+        String configured = configFile.getString("proxy.shared-secret", "");
         return secret != null && !configured.isBlank()
                 && MessageDigest.isEqual(configured.getBytes(StandardCharsets.UTF_8), secret.getBytes(StandardCharsets.UTF_8));
     }
@@ -384,7 +395,7 @@ public final class VelocityPlugin {
         if (normalized.isEmpty()) {
             normalized = "default";
         }
-        String secret = configFile.getString("proxy.shared_secret", "");
+        String secret = configFile.getString("proxy.shared-secret", "");
         if (secret == null || secret.isBlank()) {
             throw new IllegalStateException("No nonblank signing secret configured for client " + normalized);
         }

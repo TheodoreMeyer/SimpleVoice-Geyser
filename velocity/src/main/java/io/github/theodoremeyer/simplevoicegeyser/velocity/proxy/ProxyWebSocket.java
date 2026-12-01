@@ -484,7 +484,8 @@ public final class ProxyWebSocket {
         }
 
         JSONObject json = new JSONObject();
-        json.put("type", type);
+        // Wire string ("status"), not enum name ("STATUS"), so the web client matches.
+        json.put("type", type.getJsonString());
         json.put("message", message);
         json.put("fatal", fatal);
 
