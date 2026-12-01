@@ -394,6 +394,9 @@ public final class GroupManager {
     }
 
     /**
+     * Register a voice group, optionally notifying web clients.
+     *
+     * @param group the group to add
      * @param broadcast whether to push an updated list to web clients
      */
     public void addGroup(Group group, boolean broadcast) {

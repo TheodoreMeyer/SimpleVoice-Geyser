@@ -63,6 +63,8 @@ public final class MinecraftChatHtml {
     private MinecraftChatHtml() {}
 
     /**
+     * Plain text plus escaped HTML for a Minecraft-formatted string.
+     *
      * @param plain text with formatting codes stripped
      * @param html  escaped HTML with inline styles for colors / decorations
      */
@@ -70,6 +72,9 @@ public final class MinecraftChatHtml {
 
     /**
      * Convert Minecraft-formatted text to plain + safe HTML.
+     *
+     * @param input legacy/{@code &}/MiniMessage-ish formatted text; may be null
+     * @return plain and HTML forms (empty strings when input is null/blank)
      */
     public static FormattedChat format(String input) {
         if (input == null || input.isEmpty()) {
@@ -187,6 +192,10 @@ public final class MinecraftChatHtml {
 
     /**
      * Build a {@code <Name> message} line with optional colored / ranked display name.
+     *
+     * @param displayNameFormatted Minecraft-formatted display name; null becomes {@code Player}
+     * @param messageBody Minecraft-formatted chat body; null becomes empty
+     * @return plain and HTML forms of the composed chat line
      */
     public static FormattedChat formatChatLine(String displayNameFormatted, String messageBody) {
         FormattedChat name = format(displayNameFormatted == null ? "Player" : displayNameFormatted);

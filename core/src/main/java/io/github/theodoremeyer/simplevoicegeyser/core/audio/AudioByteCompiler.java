@@ -91,6 +91,14 @@ public final class AudioByteCompiler {
      * Compile svg-v2 Opus with optional sender UUID for per-player receive volume.
      * When {@code sender} is non-null, {@link #FLAG_HAS_SENDER} is set and 16 big-endian
      * UUID bytes are written after the 20-byte header (payloadLen still covers codec data only).
+     *
+     * @param sequenceNumber packet sequence for ordering / loss detection
+     * @param pan stereo pan in {@code [-1, 1]}
+     * @param gain linear gain factor
+     * @param flags svg-v2 flag bits
+     * @param opusPayload Opus frame bytes; null treated as empty
+     * @param sender optional speaker UUID for per-player volume; null omits sender bytes
+     * @return little-endian svg-v2 packet bytes
      */
     public byte[] compileSvgV2Opus(
             long sequenceNumber,

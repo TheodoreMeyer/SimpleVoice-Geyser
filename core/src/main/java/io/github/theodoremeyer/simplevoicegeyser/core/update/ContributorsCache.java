@@ -83,6 +83,8 @@ public final class ContributorsCache {
     }
 
     /**
+     * Load the contributors JSON served at {@code /svg-contributors.json}.
+     *
      * @param forceRefresh ignore TTL and re-fetch from GitHub
      * @return JSON payload for {@code /svg-contributors.json}
      */
