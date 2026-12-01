@@ -1,7 +1,6 @@
 package io.github.theodoremeyer.simplevoicegeyser.velocity;
 
 import com.velocitypowered.api.command.CommandSource;
-import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.command.CommandExecuteEvent;
 import com.velocitypowered.api.proxy.Player;
@@ -11,18 +10,16 @@ import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.sender.VelocityPl
 import net.kyori.adventure.text.Component;
 
 import java.util.Arrays;
-import java.util.List;
-import java.util.concurrent.CompletableFuture;
 
 /**
- * Velocity {@code /svg} command + legacy chat intercept for password forms.
+ * Intercepts {@code /svg} on Velocity via {@link CommandExecuteEvent} only
+ * (no CommandManager registration), so backend {@code /svg} commands and
+ * tab-complete keep working through the proxy.
  * <p>
- * {@code /svg reload} reloads proxy {@code config.yml} and restarts the proxy
- * web server (console always allowed; players need {@code svg.admin}).
- * Password commands stay on the proxy store; other player subcommands can still
- * be forwarded to the backend via the chat intercept path when useful.
+ * Handles proxy password store + {@code /svg reload}. Other player subcommands
+ * are forwarded to the backend.
  */
-public final class VelocityCommand implements SimpleCommand {
+public final class VelocityCommand {
 
     private static final String ROOT_COMMAND = "svg";
     private static final String PASSWORD_SUBCOMMAND = "pswd";
@@ -38,80 +35,8 @@ public final class VelocityCommand implements SimpleCommand {
         this.bedrockPasswordForms = bedrockPasswordForms;
     }
 
-    @Override
-    public void execute(Invocation invocation) {
-        CommandSource source = invocation.source();
-        String[] args = invocation.arguments();
-
-        if (args.length == 0) {
-            if (source instanceof Player player
-                    && bedrockPasswordForms != null
-                    && bedrockPasswordForms.openBedrockPasswordForm(player)) {
-                return;
-            }
-            source.sendMessage(Component.text("Usage: /svg reload | /svg pswd <password>"));
-            return;
-        }
-
-        if (RELOAD_SUBCOMMAND.equalsIgnoreCase(args[0])) {
-            runReload(source);
-            return;
-        }
-
-        if (PASSWORD_SUBCOMMAND.equalsIgnoreCase(args[0])) {
-            if (!(source instanceof Player player)) {
-                source.sendMessage(Component.text("Password can only be set by an online player."));
-                return;
-            }
-            if (args.length == 1
-                    && bedrockPasswordForms != null
-                    && bedrockPasswordForms.openBedrockPasswordForm(player)) {
-                return;
-            }
-            handlePasswordCommand(new VelocityPlayer(player), prependRoot(args));
-            return;
-        }
-
-        source.sendMessage(Component.text("Unknown subcommand. Usage: /svg reload | /svg pswd <password>"));
-    }
-
-    @Override
-    public List<String> suggest(Invocation invocation) {
-        String[] args = invocation.arguments();
-        if (args.length <= 1) {
-            String partial = args.length == 0 ? "" : args[0].toLowerCase();
-            return List.of(RELOAD_SUBCOMMAND, PASSWORD_SUBCOMMAND).stream()
-                    .filter(s -> s.startsWith(partial))
-                    .toList();
-        }
-        return List.of();
-    }
-
-    @Override
-    public CompletableFuture<List<String>> suggestAsync(Invocation invocation) {
-        return CompletableFuture.completedFuture(suggest(invocation));
-    }
-
-    @Override
-    public boolean hasPermission(Invocation invocation) {
-        String[] args = invocation.arguments();
-        if (args.length >= 1 && RELOAD_SUBCOMMAND.equalsIgnoreCase(args[0])) {
-            CommandSource source = invocation.source();
-            return !(source instanceof Player) || source.hasPermission("svg.admin");
-        }
-        return true;
-    }
-
-    /**
-     * Keep intercepting player chat for {@code /svg pswd} so Bedrock forms still win
-     * before anything is forwarded, and so bare {@code /svg} can open the form.
-     */
     @Subscribe
     public void onCommandExecute(CommandExecuteEvent event) {
-        if (!(event.getCommandSource() instanceof Player player)) {
-            return;
-        }
-
         String command = event.getCommand();
         if (command == null || command.isBlank()) {
             return;
@@ -122,13 +47,23 @@ public final class VelocityCommand implements SimpleCommand {
             return;
         }
 
-        // Registered SimpleCommand already owns reload; deny duplicate forward.
+        CommandSource source = event.getCommandSource();
+
+        // Proxy-side reload (console always; players need svg.admin).
         if (args.length >= 2 && RELOAD_SUBCOMMAND.equalsIgnoreCase(args[1])) {
             event.setResult(CommandExecuteEvent.CommandResult.denied());
-            runReload(player);
+            runReload(source);
             return;
         }
 
+        // Console: only reload is handled above.
+        if (!(source instanceof Player player)) {
+            event.setResult(CommandExecuteEvent.CommandResult.denied());
+            source.sendMessage(Component.text("Usage (proxy console): svg reload"));
+            return;
+        }
+
+        // Bare /svg: Bedrock form on proxy, otherwise forward to backend.
         if (args.length == 1) {
             if (bedrockPasswordForms != null && bedrockPasswordForms.openBedrockPasswordForm(player)) {
                 event.setResult(CommandExecuteEvent.CommandResult.denied());
@@ -138,11 +73,13 @@ public final class VelocityCommand implements SimpleCommand {
             return;
         }
 
+        // Non-password subcommands stay on the backend (keeps tab-complete / UX).
         if (!PASSWORD_SUBCOMMAND.equalsIgnoreCase(args[1])) {
             event.setResult(CommandExecuteEvent.CommandResult.forwardToServer());
             return;
         }
 
+        // Password commands belong to the proxy auth store.
         event.setResult(CommandExecuteEvent.CommandResult.denied());
 
         if (args.length == 2
@@ -209,13 +146,5 @@ public final class VelocityCommand implements SimpleCommand {
 
     public boolean isPasswordLengthValid(String password) {
         return password != null && password.length() >= 8 && password.length() <= 32;
-    }
-
-    /** Convert SimpleCommand args {@code [pswd, ...]} into intercept-style {@code [svg, pswd, ...]}. */
-    private static String[] prependRoot(String[] args) {
-        String[] full = new String[args.length + 1];
-        full[0] = ROOT_COMMAND;
-        System.arraycopy(args, 0, full, 1, args.length);
-        return full;
     }
 }

@@ -189,8 +189,8 @@ If two backends run on the same machine, give each one a different `port` in Sim
 
 ## Changing the setup later
 
-- Edit `plugins/SimpleVoice-Geyser/config.yml` on the proxy, then run **`svg reload`** in the Velocity console (or `/svg reload` in-game with `svg.admin`).
-- Proxy reload re-reads YAML and **restarts the proxy web server**, so `clients.*` URLs, branding, `shared-secret`, bind/port/ssl apply without restarting Velocity. Connected web clients disconnect and must rejoin.
+- Edit `plugins/SimpleVoice-Geyser/config.yml` on the proxy, then run **`svg reload`** in the Velocity console (or `/svg reload` in-game with `svg.admin`). This is event-intercepted (not a registered Velocity command).
+- Proxy reload re-reads YAML. Jetty restarts only when bind/port/ssl change; `clients.*` / branding / `shared-secret` apply live. If Jetty restarts, connected web clients disconnect and must rejoin.
 - Backend `/svg reload` is separate: change backend `config.yml` on that Paper/Folia/Fabric server and reload/restart there. Proxy reload does not push backend configs.
 - Updating jars: replace the jar on the proxy and on every backend with the same version, then restart.
 

@@ -1,7 +1,6 @@
 package io.github.theodoremeyer.simplevoicegeyser.velocity;
 
 import com.google.inject.Inject;
-import com.velocitypowered.api.command.CommandMeta;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
@@ -126,17 +125,9 @@ public final class VelocityPlugin {
                 msg -> logger.warn(msg)
         );
 
-        try {
-            VelocityCommand command = new VelocityCommand(this, passwordStore, geyserForms);
-            CommandMeta meta = server.getCommandManager().metaBuilder("svg")
-                    .plugin(this)
-                    .build();
-            server.getCommandManager().register(meta, command);
-            server.getEventManager().register(this, command);
-        } catch (Exception e) {
-            // Never block Jetty startup on command registration — that causes public 502s.
-            logger.error("[Proxy] Failed to register /svg command (web will still start)", e);
-        }
+        // Event intercept only — do not register a Velocity CommandManager command for /svg.
+        // Registering one blocks backend /svg handling and tab-complete through the proxy.
+        server.getEventManager().register(this, new VelocityCommand(this, passwordStore, geyserForms));
 
         try {
             int port = configFile.getInt("proxy.port", 8080);

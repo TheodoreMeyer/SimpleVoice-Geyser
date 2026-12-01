@@ -1,5 +1,5 @@
 # SimpleVoice-Geyser — Velocity proxy config (YAML, Spigot-style comments).
-# After editing: restart Velocity (proxy /svg reload is not implemented yet).
+# After editing: run "svg reload" in the Velocity console (or /svg reload with svg.admin).
 
 proxy:
   # Web UI bind address (0.0.0.0 = all interfaces).
