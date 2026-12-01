@@ -14,7 +14,7 @@ export function bindPasswordReveal(input, button) {
         button.setAttribute("aria-pressed", showing ? "true" : "false");
         const key = showing ? "passwordHide" : "passwordShow";
         button.setAttribute("svg-lang", key);
-        button.textContent = SvgLang.get(key) || (showing ? "Hide" : "Show");
+        button.textContent = SvgLang.string(key) || (showing ? "Hide" : "Show");
     };
     button.addEventListener("click", (e) => {
         e.preventDefault();
