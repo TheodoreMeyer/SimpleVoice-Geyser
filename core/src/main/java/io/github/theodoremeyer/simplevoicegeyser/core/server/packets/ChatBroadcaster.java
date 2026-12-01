@@ -111,6 +111,10 @@ public final class ChatBroadcaster {
 
     /**
      * Handle a Minecraft public chat message (may be a web-forwarded {@code [Web Chat]:} line).
+     *
+     * @param playerName display name of the speaker
+     * @param playerUuid speaker uuid (used to exclude their websocket when echoing web chat)
+     * @param message    raw message body
      */
     public static void onMinecraftChat(String playerName, UUID playerUuid, String message) {
         if (!Boolean.TRUE.equals(SvgCore.getConfig().WEB_CHAT_ENABLED.get())) {

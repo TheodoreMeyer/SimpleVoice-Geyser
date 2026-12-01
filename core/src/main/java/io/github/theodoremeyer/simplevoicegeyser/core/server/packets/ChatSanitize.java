@@ -5,6 +5,7 @@ package io.github.theodoremeyer.simplevoicegeyser.core.server.packets;
  */
 public final class ChatSanitize {
 
+    /** Maximum length of a sanitized chat line forwarded to web or Minecraft. */
     public static final int MAX_CHAT_LENGTH = 200;
 
     /** Prefix used when a web client posts into Minecraft via {@link ChatPacket}. */
@@ -14,6 +15,9 @@ public final class ChatSanitize {
 
     /**
      * Strip formatting / control characters and cap length for safe web display and forward.
+     *
+     * @param raw unfiltered chat text
+     * @return sanitized text plus metadata (length, truncation, removals)
      */
     public static SanitizedChat sanitize(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -66,6 +70,9 @@ public final class ChatSanitize {
 
     /**
      * If {@code message} was produced by web→game forward, return the body without the prefix; else null.
+     *
+     * @param message chat line from Minecraft
+     * @return body without {@link #WEB_CHAT_PREFIX}, or null if not a web-forwarded line
      */
     public static String stripWebChatPrefix(String message) {
         if (message == null) {
@@ -78,6 +85,14 @@ public final class ChatSanitize {
         return null;
     }
 
+    /**
+     * Result of {@link #sanitize(String)}.
+     *
+     * @param sanitized      cleaned text
+     * @param originalLength length before filtering
+     * @param truncated      whether {@link #MAX_CHAT_LENGTH} was hit
+     * @param removedCount   characters dropped as control / non-ASCII
+     */
     public record SanitizedChat(
             String sanitized,
             int originalLength,

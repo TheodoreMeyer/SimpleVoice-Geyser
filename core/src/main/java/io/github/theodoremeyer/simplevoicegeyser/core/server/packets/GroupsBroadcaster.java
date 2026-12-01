@@ -33,6 +33,8 @@ public final class GroupsBroadcaster {
 
     /**
      * Send the current group list to one connection (with that client's membership).
+     *
+     * @param connection target websocket client
      */
     public static void sendTo(SvgConnection connection) {
         if (connection == null || !connection.isAuthenticated()) {

@@ -79,13 +79,6 @@ java {
     withJavadocJar()
 }
 
-// Keep real javadoc issues (bad HTML, references, etc.) but do not spam CI with
-// ~100 "missing comment/@param" warnings on internal plugin surfaces.
-tasks.withType(Javadoc).configureEach {
-    options.encoding = "UTF-8"
-    options.addBooleanOption("Xdoclint:all,-missing", true)
-}
-
 tasks.jar {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }

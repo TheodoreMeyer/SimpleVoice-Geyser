@@ -28,6 +28,7 @@ import java.util.regex.Pattern;
  */
 public final class ContributorsCache {
 
+    /** Fallback {@code owner/repo} when {@code client.web.contributors-repo} is invalid. */
     public static final String DEFAULT_REPO = "TheodoreMeyer/SimpleVoice-Geyser";
     private static final long CACHE_TTL_MS = 24L * 60L * 60L * 1000L;
     private static final Pattern BOT_SUFFIX = Pattern.compile(".*\\[bot]$", Pattern.CASE_INSENSITIVE);

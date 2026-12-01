@@ -30,6 +30,7 @@ public final class PendingJoinWaiter {
     private final ScheduledExecutorService executor;
     private final ConcurrentHashMap<UUID, PendingEntry> pending = new ConcurrentHashMap<>();
 
+    /** Creates the background scheduler used to poll for in-game join readiness. */
     public PendingJoinWaiter() {
         this.executor = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "svg-pending-join");
@@ -46,14 +47,33 @@ public final class PendingJoinWaiter {
      * @param failureMessage non-null when wait ended with a hard reject (e.g. SVC mod installed)
      */
     public record ReadyResult(UUID uuid, SvgPlayer player, String failureMessage) {
+        /**
+         * Player is online and Simple Voice Chat is usable.
+         *
+         * @param uuid   player uuid
+         * @param player online SVG player
+         * @return ready result without a failure message
+         */
         public static ReadyResult ready(UUID uuid, SvgPlayer player) {
             return new ReadyResult(uuid, player, null);
         }
 
+        /**
+         * Wait ended with a hard rejection (e.g. incompatible client).
+         *
+         * @param uuid    player uuid
+         * @param message user-facing failure text
+         * @return rejected result
+         */
         public static ReadyResult rejected(UUID uuid, String message) {
             return new ReadyResult(uuid, null, message);
         }
 
+        /**
+         * Whether {@link #failureMessage()} is set.
+         *
+         * @return {@code true} when this result is a hard rejection
+         */
         public boolean rejected() {
             return failureMessage != null;
         }
@@ -282,6 +302,7 @@ public final class PendingJoinWaiter {
      * Thrown when the Minecraft join wait expires.
      */
     public static final class JoinWaitExpiredException extends Exception {
+        /** Signals that the configured Minecraft join timeout elapsed. */
         public JoinWaitExpiredException() {
             super("join_wait_expired");
         }

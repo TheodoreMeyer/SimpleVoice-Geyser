@@ -218,6 +218,9 @@ public final class GroupManager {
 
     /**
      * Whether a known group requires a password (never exposes the secret).
+     *
+     * @param groupName SVC group name
+     * @return {@code true} when the group exists and has a non-empty password
      */
     public boolean hasPassword(String groupName) {
         Group group = groups.get(groupName);
@@ -229,6 +232,9 @@ public final class GroupManager {
 
     /**
      * Whether a group requires a password (never exposes the secret).
+     *
+     * @param group SVC group instance
+     * @return {@code true} when the group has a non-empty password
      */
     public boolean hasPassword(Group group) {
         String password = readGroupPassword(group);
@@ -237,6 +243,8 @@ public final class GroupManager {
 
     /**
      * Snapshot of all tracked groups.
+     *
+     * @return unmodifiable view of known groups
      */
     public Collection<Group> getGroups() {
         return Collections.unmodifiableCollection(groups.values());
@@ -278,7 +286,9 @@ public final class GroupManager {
 
     /**
      * Online players currently in the named SVC group.
-     * @return list of {uuid, name} maps as SvgPlayer snapshots
+     *
+     * @param groupName SVC group name
+     * @return sorted list of online members
      */
     public List<SvgPlayer> getMembers(String groupName) {
         List<SvgPlayer> members = new ArrayList<>();
@@ -304,6 +314,9 @@ public final class GroupManager {
 
     /**
      * Look up a tracked group by name.
+     *
+     * @param groupName SVC group name
+     * @return the group, or null if unknown
      */
     public Group getGroup(String groupName) {
         if (groupName == null) {
@@ -330,7 +343,9 @@ public final class GroupManager {
     }
     /**
      * Removes SvgPlayer from any group.
-     * @return true if the player had a voice connection and left (or was already out)
+     *
+     * @param SvgPlayer player to remove from their current group
+     * @return {@code true} if the player had a voice connection and left
      */
     public boolean leaveGroup(SvgPlayer SvgPlayer) {
         VoicechatServerApi api = getApi();

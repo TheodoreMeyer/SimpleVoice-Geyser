@@ -11,6 +11,7 @@ import org.json.JSONObject;
  */
 public class LeaveGroupPacket implements Packet {
 
+    /** Packet handler constructor for registration. */
     public LeaveGroupPacket() {}
 
     @Override

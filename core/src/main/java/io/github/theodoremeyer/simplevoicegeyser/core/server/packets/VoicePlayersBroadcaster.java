@@ -27,6 +27,8 @@ public final class VoicePlayersBroadcaster {
 
     /**
      * Send the current roster to one connection (excluding that client's UUID).
+     *
+     * @param connection target websocket client
      */
     public static void sendTo(SvgConnection connection) {
         if (connection == null) {

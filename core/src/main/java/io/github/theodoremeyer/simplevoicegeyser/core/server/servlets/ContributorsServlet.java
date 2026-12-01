@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
  */
 public final class ContributorsServlet extends HttpServlet {
 
+    /** Default servlet constructor for Jetty. */
     public ContributorsServlet() {}
 
     @Override

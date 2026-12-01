@@ -11,6 +11,7 @@ import org.json.JSONObject;
  */
 public class JoinGroupPacket implements Packet {
 
+    /** Packet handler constructor for registration. */
     public JoinGroupPacket() {}
 
     @Override

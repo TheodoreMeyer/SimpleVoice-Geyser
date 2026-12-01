@@ -207,6 +207,12 @@ public final class MinecraftChatHtml {
         return new FormattedChat(plain, html);
     }
 
+    /**
+     * Escape HTML metacharacters in plain text for safe insertion into the web panel.
+     *
+     * @param text raw string; null becomes empty
+     * @return HTML-escaped text
+     */
     public static String escapeHtml(String text) {
         if (text == null || text.isEmpty()) {
             return "";

@@ -16,10 +16,14 @@ import java.util.Locale;
  */
 public final class ConfigBackupUtil {
 
+    /** Config path for whether automatic config backups are written. */
     public static final String ENABLED_PATH = "config.backups.enabled";
+    /** Config path for the maximum number of rotated backup files to keep. */
     public static final String MAX_FILES_PATH = "config.backups.max-files";
 
+    /** Default for {@link #ENABLED_PATH} when the key is missing. */
     public static final boolean DEFAULT_ENABLED = true;
+    /** Default for {@link #MAX_FILES_PATH} when the key is missing. */
     public static final int DEFAULT_MAX_FILES = 6;
 
     private static final DateTimeFormatter BACKUP_TS =

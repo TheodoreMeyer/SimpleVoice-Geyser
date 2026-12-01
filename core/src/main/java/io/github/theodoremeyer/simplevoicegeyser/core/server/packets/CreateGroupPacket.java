@@ -14,6 +14,7 @@ public class CreateGroupPacket implements Packet {
 
     private static final int MAX_NAME_LENGTH = 32;
 
+    /** Packet handler constructor for registration. */
     public CreateGroupPacket() {}
 
     @Override

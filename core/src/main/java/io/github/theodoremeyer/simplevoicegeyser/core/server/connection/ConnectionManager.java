@@ -75,6 +75,8 @@ public final class ConnectionManager {
 
     /**
      * All active authenticated websocket connections.
+     *
+     * @return unmodifiable view of live connections
      */
     public Collection<SvgConnection> getAll() {
         return Collections.unmodifiableCollection(connections.values());
