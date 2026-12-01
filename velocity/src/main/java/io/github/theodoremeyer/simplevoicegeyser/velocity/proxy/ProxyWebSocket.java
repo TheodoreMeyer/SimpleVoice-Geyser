@@ -277,11 +277,14 @@ public final class ProxyWebSocket {
         int timeoutSeconds = plugin.getJoinTimeoutSeconds();
         pendingJoinJson = new JSONObject(json.toString());
         pendingJoinActive.set(true);
+        if (accountUuid != null) {
+            plugin.registerPendingJoin(accountUuid, this);
+        }
 
-        sendRaw(
-                ConnectionStates.MessageType.STATUS,
+        // Explicit flag so the web UI does not depend only on English message text.
+        sendPendingStatus(
                 "Waiting for you to join Minecraft... (" + timeoutSeconds + "s)",
-                false
+                timeoutSeconds
         );
         plugin.getLogger().info(
                 "[Proxy] Pending join for " + username
@@ -289,6 +292,11 @@ public final class ProxyWebSocket {
         );
 
         ScheduledExecutorService scheduler = plugin.getScheduler();
+        if (scheduler == null) {
+            plugin.getLogger().error("[Proxy] Pending-join scheduler missing; cannot wait for Minecraft join");
+            expirePendingJoin();
+            return;
+        }
         pendingPollTask = scheduler.scheduleAtFixedRate(
                 () -> {
                     try {
@@ -300,7 +308,7 @@ public final class ProxyWebSocket {
                             finishPendingJoin(online);
                         }
                     } catch (Throwable t) {
-                        plugin.getLogger().debug("[Proxy] Pending join poll error", t);
+                        plugin.getLogger().warn("[Proxy] Pending join poll error", t);
                     }
                 },
                 PENDING_POLL_MS,
@@ -315,11 +323,32 @@ public final class ProxyWebSocket {
         );
     }
 
+    /**
+     * Called from Velocity {@code ServerConnectedEvent} when the player lands on a backend
+     * while this browser session is still waiting.
+     */
+    public void onPlayerReady(Player player) {
+        if (player == null) {
+            return;
+        }
+        if (!pendingJoinActive.get()) {
+            return;
+        }
+        if (player.getCurrentServer().isEmpty()) {
+            sendPendingStatus("Waiting for you to finish joining a server...", plugin.getJoinTimeoutSeconds());
+            return;
+        }
+        finishPendingJoin(player);
+    }
+
     private void finishPendingJoin(Player player) {
         if (!pendingJoinActive.compareAndSet(true, false)) {
             return;
         }
         cancelPendingJoinTasksOnly();
+        if (player != null) {
+            plugin.unregisterPendingJoin(player.getUniqueId(), this);
+        }
         JSONObject json = pendingJoinJson;
         pendingJoinJson = null;
         if (json == null || session == null || !session.isOpen()) {
@@ -333,6 +362,18 @@ public final class ProxyWebSocket {
             return;
         }
         cancelPendingJoinTasksOnly();
+        UUID pendingUuid = null;
+        try {
+            if (pendingJoinJson != null) {
+                String username = pendingJoinJson.optString("username", "");
+                pendingUuid = plugin.getPasswordStore().getUUID(username);
+            }
+        } catch (Exception ignored) {
+            // best-effort cleanup
+        }
+        if (pendingUuid != null) {
+            plugin.unregisterPendingJoin(pendingUuid, this);
+        }
         pendingJoinJson = null;
         sendRaw(
                 ConnectionStates.MessageType.ERROR,
@@ -349,9 +390,20 @@ public final class ProxyWebSocket {
     }
 
     private void cancelPendingJoin() {
+        UUID pendingUuid = null;
+        try {
+            if (pendingJoinJson != null) {
+                pendingUuid = plugin.getPasswordStore().getUUID(pendingJoinJson.optString("username", ""));
+            }
+        } catch (Exception ignored) {
+            // best-effort
+        }
         pendingJoinActive.set(false);
         pendingJoinJson = null;
         cancelPendingJoinTasksOnly();
+        if (pendingUuid != null) {
+            plugin.unregisterPendingJoin(pendingUuid, this);
+        }
     }
 
     private void cancelPendingJoinTasksOnly() {
@@ -373,11 +425,7 @@ public final class ProxyWebSocket {
         if (serverName.isEmpty()) {
             // Race: player appeared on the proxy before a backend was chosen.
             // Never invent "default" (often disabled); keep waiting instead.
-            sendRaw(
-                    ConnectionStates.MessageType.STATUS,
-                    "Waiting for you to finish joining a server...",
-                    false
-            );
+            sendPendingStatus("Waiting for you to finish joining a server...", plugin.getJoinTimeoutSeconds());
             if (!pendingJoinActive.get()) {
                 beginPendingJoin(json, player.getUsername(), player.getUniqueId());
             }
@@ -476,6 +524,23 @@ public final class ProxyWebSocket {
             }
         }
         playerState.setGroupIntent(new ProxyGroupIntent(name, password, groupType, preferCreate));
+    }
+
+    private void sendPendingStatus(String message, int timeoutSeconds) {
+        if (session == null || !session.isOpen()) {
+            return;
+        }
+        JSONObject json = new JSONObject();
+        json.put("type", ConnectionStates.MessageType.STATUS.getJsonString());
+        json.put("message", message);
+        json.put("fatal", false);
+        json.put("waitingForMinecraft", true);
+        json.put("joinTimeoutSeconds", Math.max(1, timeoutSeconds));
+        try {
+            session.getRemote().sendString(json.toString());
+        } catch (IOException e) {
+            plugin.getLogger().warn("[Proxy] Failed to send pending-join status", e);
+        }
     }
 
     private void sendRaw(ConnectionStates.MessageType type, String message, boolean fatal) {

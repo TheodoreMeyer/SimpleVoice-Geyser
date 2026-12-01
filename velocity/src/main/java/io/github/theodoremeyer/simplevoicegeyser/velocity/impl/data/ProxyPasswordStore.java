@@ -43,9 +43,21 @@ public final class ProxyPasswordStore {
      */
     public synchronized UUID getUUID(String username) {
         String normalized = normalize(username);
+        String stripped = stripFloodgatePrefix(normalized);
         for (String key : data.keySet()) {
             JSONObject entry = data.optJSONObject(key);
-            if (entry != null && normalized.equals(normalize(entry.optString("username", "")))) {
+            if (entry == null) {
+                continue;
+            }
+            String stored = normalize(entry.optString("username", ""));
+            if (stored.isEmpty()) {
+                continue;
+            }
+            // Match exact, or Floodgate-prefixed vs bare username (".Name" ↔ "Name").
+            if (normalized.equals(stored)
+                    || stripped.equals(stored)
+                    || normalized.equals(stripFloodgatePrefix(stored))
+                    || stripped.equals(stripFloodgatePrefix(stored))) {
                 try {
                     return UUID.fromString(key);
                 } catch (IllegalArgumentException ignored) {
@@ -54,6 +66,17 @@ public final class ProxyPasswordStore {
             }
         }
         return null;
+    }
+
+    private static String stripFloodgatePrefix(String username) {
+        if (username == null || username.isEmpty()) {
+            return "";
+        }
+        char first = username.charAt(0);
+        if (first == '.' || first == '*') {
+            return username.substring(1);
+        }
+        return username;
     }
 
     /**

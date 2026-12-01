@@ -91,6 +91,8 @@ export class SvgWebSocket {
         this.reconnectAttempts = 0;
         this.manualClose = false;
         this.hasJoined = false;
+        this.waitingForMinecraft = false;
+        this.joinTimeoutSeconds = 60;
         this.fatalAuthError = false;
         this.capabilitiesSent = false;
         this.micFormatAcknowledged = false;
@@ -111,6 +113,21 @@ export class SvgWebSocket {
     }
 
     #createSocket() {
+        if (this.ws) {
+            try {
+                this.ws.onopen = null;
+                this.ws.onmessage = null;
+                this.ws.onerror = null;
+                this.ws.onclose = null;
+                if (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING) {
+                    this.ws.close();
+                }
+            } catch {
+                // ignore
+            }
+            this.ws = null;
+        }
+
         const protocol = location.protocol === "https:" ? "wss:" : "ws:";
         const pageUrl = new URL(window.location.href);
         if (!pageUrl.pathname.endsWith("/")) {
@@ -155,23 +172,31 @@ export class SvgWebSocket {
                         this.stopReconnection();
                     }
 
-                    if (packetType === "status" && (
-                        msg.includes("waiting for you to join minecraft")
-                        || msg.includes("waiting for you to finish joining")
-                        || msg.includes("waiting for voice chat")
-                    )) {
+                    const waitingForMinecraft = data.waitingForMinecraft === true
+                        || (packetType === "status" && (
+                            msg.includes("waiting for you to join minecraft")
+                            || msg.includes("waiting for you to finish joining")
+                            || msg.includes("waiting for voice chat")
+                        ));
+                    if (waitingForMinecraft) {
                         // Keep the socket open; server is holding a pending join until MC/SVC ready.
+                        this.waitingForMinecraft = true;
+                        if (Number.isFinite(data.joinTimeoutSeconds)) {
+                            this.joinTimeoutSeconds = Math.max(1, Math.floor(Number(data.joinTimeoutSeconds)));
+                        }
                         Logger.log(msg.includes("voice chat")
                             ? "Waiting for voice chat..."
                             : "Waiting for Minecraft join...");
                         this.#runEventListeners("statusChange", {
                             connected: false,
-                            waitingForMinecraft: true
+                            waitingForMinecraft: true,
+                            joinTimeoutSeconds: this.joinTimeoutSeconds
                         });
                     }
 
                     if (packetType === "status" && msg.includes("connected as")) {
                         this.hasJoined = true;
+                        this.waitingForMinecraft = false;
                         try {
                             sessionStorage.removeItem("svgOutdatedReloadOnce");
                         } catch {
@@ -180,6 +205,7 @@ export class SvgWebSocket {
                         await this.#sendCapabilitiesOnce();
                         this.#runEventListeners("statusChange", {
                             connected: true,
+                            waitingForMinecraft: false,
                             username: data.username || this.lastCredentials?.username,
                             uuid: data.uuid || null
                         });
@@ -274,8 +300,10 @@ export class SvgWebSocket {
             this.audioController.resetAudioState();
             this.micFormatAcknowledged = false;
             this.#destroyMicEncoder();
+            this.waitingForMinecraft = false;
             this.#runEventListeners("statusChange", {
                 connected: false,
+                waitingForMinecraft: false,
                 code: code,
                 reason: reason
             });
@@ -358,6 +386,21 @@ export class SvgWebSocket {
             this.ws &&
             this.ws.readyState === WebSocket.OPEN
         );
+    }
+
+    /** True after full voice join (not during pending Minecraft wait). */
+    isJoined() {
+        return !!this.hasJoined;
+    }
+
+    /** True while proxy/backend is waiting for the player to appear in Minecraft. */
+    isWaitingForMinecraft() {
+        return !!this.waitingForMinecraft;
+    }
+
+    /** Join/Cancel button: leave only when joined or actively waiting. */
+    shouldCancelJoinAction() {
+        return this.isJoined() || this.isWaitingForMinecraft();
     }
 
     stopReconnection() {

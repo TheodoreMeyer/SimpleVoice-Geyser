@@ -119,7 +119,9 @@ public final class JoinPacket implements Packet {
         socket.sendRaw(
                 ConnectionStates.MessageType.STATUS,
                 status,
-                false
+                false,
+                true,
+                timeoutSeconds
         );
 
         SvgCore.getLogger().info(

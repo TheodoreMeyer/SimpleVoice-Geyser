@@ -239,6 +239,20 @@ public final class JettyWebSocket {
      * @param fatal   whether the client should treat this as session-ending
      */
     public void sendRaw(ConnectionStates.MessageType type, String message, boolean fatal) {
+        sendRaw(type, message, fatal, false, -1);
+    }
+
+    /**
+     * @param waitingForMinecraft when true, web UI shows the pending-join panel
+     * @param joinTimeoutSeconds  countdown hint for the UI; ignored when {@code <= 0}
+     */
+    public void sendRaw(
+            ConnectionStates.MessageType type,
+            String message,
+            boolean fatal,
+            boolean waitingForMinecraft,
+            int joinTimeoutSeconds
+    ) {
         if (session == null || !session.isOpen()) {
             return;
         }
@@ -247,6 +261,12 @@ public final class JettyWebSocket {
         json.put("type", type.getJsonString());
         json.put("message", message);
         json.put("fatal", fatal);
+        if (waitingForMinecraft) {
+            json.put("waitingForMinecraft", true);
+            if (joinTimeoutSeconds > 0) {
+                json.put("joinTimeoutSeconds", joinTimeoutSeconds);
+            }
+        }
 
         try {
             session.getRemote().sendString(json.toString());

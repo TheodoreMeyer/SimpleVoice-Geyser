@@ -32,6 +32,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 
@@ -69,6 +70,8 @@ public final class VelocityPlugin {
     private ProxyWebFileManager webFileManager;
     private GeyserForms geyserForms;
     private ScheduledExecutorService scheduler;
+    /** Browser sessions waiting for the player to appear on a backend. */
+    private final ConcurrentHashMap<UUID, ProxyWebSocket> pendingJoins = new ConcurrentHashMap<>();
 
     /**
      * Create the plugin container; dependencies are provided by Velocity's
@@ -214,9 +217,31 @@ public final class VelocityPlugin {
      */
     @Subscribe
     public void onServerConnected(ServerConnectedEvent event) {
+        Player player = event.getPlayer();
+        ProxyWebSocket pending = pendingJoins.get(player.getUniqueId());
+        if (pending != null) {
+            pending.onPlayerReady(player);
+        }
         if (sessionManager != null) {
             sessionManager.onServerConnected(event);
         }
+    }
+
+    public void registerPendingJoin(UUID uuid, ProxyWebSocket socket) {
+        if (uuid == null || socket == null) {
+            return;
+        }
+        ProxyWebSocket previous = pendingJoins.put(uuid, socket);
+        if (previous != null && previous != socket) {
+            previous.onProxyDisconnect();
+        }
+    }
+
+    public void unregisterPendingJoin(UUID uuid, ProxyWebSocket socket) {
+        if (uuid == null || socket == null) {
+            return;
+        }
+        pendingJoins.computeIfPresent(uuid, (ignored, current) -> current == socket ? null : current);
     }
 
     /**

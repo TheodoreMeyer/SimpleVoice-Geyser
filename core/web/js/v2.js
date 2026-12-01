@@ -46,10 +46,12 @@ function stopPendingJoinCountdown() {
     document.body.classList.remove("pending-minecraft-join");
 }
 
-function startPendingJoinCountdown() {
+function startPendingJoinCountdown(joinTimeoutSeconds) {
     stopPendingJoinCountdown();
     document.body.classList.add("pending-minecraft-join");
-    let remaining = SvgLang.webBranding.joinTimeoutSeconds || 60;
+    let remaining = Number.isFinite(joinTimeoutSeconds)
+        ? Math.max(1, Math.floor(joinTimeoutSeconds))
+        : (SvgLang.webBranding.joinTimeoutSeconds || 60);
     if (pendingJoinSecondsEl) {
         pendingJoinSecondsEl.textContent = String(remaining);
     }
@@ -101,7 +103,7 @@ document.getElementById("chatInput").addEventListener("keydown", (event) => {
 // Must persist across connect() — connect() clears non-persistent listeners.
 client.webSocketController.addEventListener("statusChange", (status) => {
     if (status.waitingForMinecraft) {
-        startPendingJoinCountdown();
+        startPendingJoinCountdown(status.joinTimeoutSeconds);
         return;
     }
 

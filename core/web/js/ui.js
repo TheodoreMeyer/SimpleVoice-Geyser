@@ -300,7 +300,9 @@ export class SvgUI {
     }
 
     #leaveVoice() {
-        if (!this.webSocketController.isConnected()) {
+        // Cancel pending wait or leave a full session (open socket and/or waiting flag).
+        if (!this.webSocketController.isConnected()
+                && !this.webSocketController.isWaitingForMinecraft()) {
             return;
         }
         this.webSocketController.disconnect();
@@ -501,8 +503,9 @@ export class SvgUI {
         formEl.addEventListener("submit", async e => {
                 e.preventDefault();
 
-                // During pending wait OR after full join: Join button cancels / leaves.
-                if (this.webSocketController.isConnected()) {
+                // Only cancel when fully joined or actively waiting — an open WS alone
+                // (handshake in flight) must not swallow the first Join click.
+                if (this.webSocketController.shouldCancelJoinAction()) {
                     this.#leaveVoice();
                     return;
                 }
