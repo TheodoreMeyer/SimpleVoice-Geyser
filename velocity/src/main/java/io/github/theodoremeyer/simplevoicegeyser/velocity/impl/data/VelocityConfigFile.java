@@ -25,11 +25,12 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * YAML-backed Velocity proxy config (Spigot-style comments on first write).
+ * YAML-backed Velocity proxy config.
  * <p>
- * Still exposes dotted getters used across the proxy. Legacy {@code config.json}
- * is migrated once to {@code config.yml} and renamed to {@code config.json.old}.
- * Hyphen and underscore key variants are both accepted when reading.
+ * Legacy {@code config.json} / {@code config.json.old} are migrated to {@code config.yml}.
+ * Nested values are stored as plain maps for SnakeYAML — never pass a
+ * {@link JSONObject} into {@code new JSONObject(Object)} (that uses bean
+ * introspection and corrupts the file with {@code mapType}/{@code empty} keys).
  */
 public class VelocityConfigFile {
 
@@ -40,6 +41,7 @@ public class VelocityConfigFile {
     private final File dataFolder;
     private final File yamlFile;
     private final File legacyJsonFile;
+    private final File legacyJsonOldFile;
     private volatile JSONObject config;
     private volatile boolean writable = true;
 
@@ -47,6 +49,7 @@ public class VelocityConfigFile {
         this.dataFolder = dataFolder;
         this.yamlFile = new File(dataFolder, "config.yml");
         this.legacyJsonFile = new File(dataFolder, "config.json");
+        this.legacyJsonOldFile = new File(dataFolder, "config.json.old");
         this.config = load();
     }
 
@@ -59,35 +62,114 @@ public class VelocityConfigFile {
     private JSONObject load() {
         try {
             if (yamlFile.exists()) {
-                return fromYamlMap(loadYamlMap(Files.readString(yamlFile.toPath(), StandardCharsets.UTF_8)));
+                JSONObject fromYaml = mapToJson(loadYamlMap(Files.readString(yamlFile.toPath(), StandardCharsets.UTF_8)));
+                stripCorruptionArtifacts(fromYaml);
+                if (looksCorruptedOrIncomplete(fromYaml)) {
+                    LOGGER.severe(
+                            "config.yml looks corrupted/incomplete (missing proxy.port or clients, "
+                                    + "or contains mapType/empty artifacts). Attempting recovery from config.json.old / config.json."
+                    );
+                    JSONObject recovered = tryRecoverFromLegacyJson();
+                    if (recovered != null) {
+                        backupBrokenYaml();
+                        this.config = recovered;
+                        writable = true;
+                        save();
+                        LOGGER.info("Recovered Velocity config.yml from legacy JSON backup.");
+                        return recovered;
+                    }
+                }
+                normalizeLegacyKeys(fromYaml);
+                return fromYaml;
             }
 
-            if (legacyJsonFile.exists()) {
-                JSONObject legacy = new JSONObject(Files.readString(legacyJsonFile.toPath(), StandardCharsets.UTF_8));
-                normalizeLegacyKeys(legacy);
-                Files.move(
-                        legacyJsonFile.toPath(),
-                        new File(dataFolder, "config.json.old").toPath(),
-                        StandardCopyOption.REPLACE_EXISTING
-                );
-                LOGGER.info("Migrated Velocity config.json → config.yml (old file kept as config.json.old)");
-                this.config = legacy;
+            JSONObject fromJson = tryRecoverFromLegacyJson();
+            if (fromJson != null) {
+                if (legacyJsonFile.exists()) {
+                    Files.move(
+                            legacyJsonFile.toPath(),
+                            legacyJsonOldFile.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING
+                    );
+                }
+                LOGGER.info("Migrated Velocity config.json → config.yml (backup kept as config.json.old)");
+                this.config = fromJson;
                 writable = true;
                 save();
-                return legacy;
+                return fromJson;
             }
 
-            JSONObject defaults = fromYamlMap(loadBundledYamlMap());
+            JSONObject defaults = mapToJson(loadBundledYamlMap());
             ensureSecret(defaults);
             this.config = defaults;
             writable = true;
-            saveFromBundledTemplate(defaults);
+            save();
             return defaults;
         } catch (Exception e) {
-            LOGGER.log(Level.WARNING, "Failed to load Velocity config; preserving disk and staying read-only", e);
+            LOGGER.log(Level.SEVERE, "Failed to load Velocity config; preserving disk and staying read-only", e);
             writable = false;
             return new JSONObject();
         }
+    }
+
+    /**
+     * Prefer live config.json, then config.json.old (post-migration backup).
+     */
+    private JSONObject tryRecoverFromLegacyJson() throws IOException {
+        File[] candidates = new File[]{legacyJsonFile, legacyJsonOldFile};
+        for (File candidate : candidates) {
+            if (!candidate.exists()) {
+                continue;
+            }
+            try {
+                JSONObject legacy = new JSONObject(Files.readString(candidate.toPath(), StandardCharsets.UTF_8));
+                stripCorruptionArtifacts(legacy);
+                normalizeLegacyKeys(legacy);
+                if (!looksCorruptedOrIncomplete(legacy)) {
+                    LOGGER.info("Loaded legacy JSON config from " + candidate.getName());
+                    return legacy;
+                }
+            } catch (Exception e) {
+                LOGGER.log(Level.WARNING, "Could not read " + candidate.getName(), e);
+            }
+        }
+        return null;
+    }
+
+    private void backupBrokenYaml() throws IOException {
+        if (!yamlFile.exists()) {
+            return;
+        }
+        String ts = LocalDateTime.now().format(BACKUP_TS);
+        File broken = new File(dataFolder, "config.yml.broken-" + ts);
+        Files.move(yamlFile.toPath(), broken.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        LOGGER.warning("Moved broken config.yml → " + broken.getName());
+    }
+
+    /**
+     * Detect the bean-introspect dump bug and/or a config that lost routing keys.
+     */
+    public static boolean looksCorruptedOrIncomplete(JSONObject root) {
+        if (root == null || root.isEmpty()) {
+            return true;
+        }
+        if (root.has("mapType") || root.has("empty")) {
+            return true;
+        }
+        JSONObject proxy = root.optJSONObject("proxy");
+        if (proxy == null || (!proxy.has("port") && !proxy.has("bind-address") && !proxy.has("bind_address"))) {
+            return true;
+        }
+        JSONObject clients = root.optJSONObject("clients");
+        return clients == null || clients.isEmpty();
+    }
+
+    static void stripCorruptionArtifacts(JSONObject root) {
+        if (root == null) {
+            return;
+        }
+        root.remove("mapType");
+        root.remove("empty");
     }
 
     public Set<String> getKeys() {
@@ -179,13 +261,18 @@ public class VelocityConfigFile {
             return;
         }
         try {
+            stripCorruptionArtifacts(config);
+            normalizeLegacyKeys(config);
             DumperOptions options = new DumperOptions();
             options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
             options.setPrettyFlow(true);
             options.setIndent(2);
-            String body = new Yaml(options).dump(toMap(config));
-            String header = "# SimpleVoice-Geyser Velocity config (auto-saved). Restart Velocity after edits.\n"
-                    + "# Prefer editing comments from the bundled template; this dump keeps your values.\n";
+            options.setDefaultScalarStyle(DumperOptions.ScalarStyle.PLAIN);
+            // Always dump a plain LinkedHashMap — never a JSONObject (bean dump bug).
+            Map<String, Object> plain = jsonToMap(config);
+            String body = new Yaml(options).dump(plain);
+            String header = "# SimpleVoice-Geyser Velocity config (auto-saved).\n"
+                    + "# Restart Velocity after edits (or run: svg reload).\n";
             Files.writeString(yamlFile.toPath(), header + body, StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new RuntimeException(e);
@@ -204,6 +291,11 @@ public class VelocityConfigFile {
         JSONObject proxy = config.optJSONObject("proxy");
         String secret = firstString(proxy, "shared-secret", "shared_secret");
         if (proxy == null || secret == null || secret.isBlank() || "GENERATED_ON_FIRST_START".equals(secret)) {
+            // Do not invent a new secret when recovering a broken file — require explicit recovery.
+            if (looksCorruptedOrIncomplete(config)) {
+                LOGGER.severe("Refusing to auto-generate shared-secret on a corrupted/incomplete config.");
+                return new MigrationReport("yaml", "", 0, false);
+            }
             if (proxy == null) {
                 proxy = new JSONObject();
                 config.put("proxy", proxy);
@@ -253,27 +345,6 @@ public class VelocityConfigFile {
         return sb.toString();
     }
 
-    private void saveFromBundledTemplate(JSONObject values) throws IOException {
-        // Seed from the commented template, then overlay current values via dump for safety.
-        try (InputStream in = VelocityConfigFile.class.getClassLoader().getResourceAsStream("config.yml")) {
-            if (in != null) {
-                String template = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-                String secret = values.optJSONObject("proxy") != null
-                        ? firstString(values.optJSONObject("proxy"), "shared-secret", "shared_secret")
-                        : null;
-                if (secret != null && !secret.isBlank()) {
-                    template = template.replace("GENERATED_ON_FIRST_START", secret);
-                }
-                Files.writeString(yamlFile.toPath(), template, StandardCharsets.UTF_8);
-                // Re-load then apply full value dump so migrated client maps are preserved.
-                this.config = values;
-                save();
-                return;
-            }
-        }
-        save();
-    }
-
     private static void ensureSecret(JSONObject defaults) {
         JSONObject proxy = defaults.optJSONObject("proxy");
         if (proxy == null) {
@@ -299,12 +370,15 @@ public class VelocityConfigFile {
     }
 
     private static void normalizeLegacyKeys(JSONObject root) {
+        if (root == null) {
+            return;
+        }
         renameKey(root.optJSONObject("proxy"), "shared_secret", "shared-secret");
         renameKey(root.optJSONObject("proxy"), "bind_address", "bind-address");
         renameKey(root, "config_version", "config-version");
         JSONObject clients = root.optJSONObject("clients");
         if (clients != null) {
-            for (String name : clients.keySet()) {
+            for (String name : Set.copyOf(clients.keySet())) {
                 renameKey(clients.optJSONObject(name), "verify_ssl", "verify-ssl");
             }
         }
@@ -335,50 +409,74 @@ public class VelocityConfigFile {
         return new LinkedHashMap<>();
     }
 
-    private static JSONObject fromYamlMap(Map<String, Object> map) {
-        return new JSONObject(deepConvert(map));
+    /**
+     * Convert a SnakeYAML map tree into nested {@link JSONObject}/{@link JSONArray} values.
+     * Must NOT wrap an existing {@link JSONObject} with {@code new JSONObject(Object)}.
+     */
+    private static JSONObject mapToJson(Map<String, Object> map) {
+        JSONObject out = new JSONObject();
+        for (Map.Entry<String, Object> entry : map.entrySet()) {
+            String key = String.valueOf(entry.getKey());
+            if ("mapType".equals(key) || "empty".equals(key)) {
+                continue;
+            }
+            out.put(key, javaToJson(entry.getValue()));
+        }
+        return out;
     }
 
     @SuppressWarnings("unchecked")
-    private static Object deepConvert(Object value) {
+    private static Object javaToJson(Object value) {
+        if (value == null) {
+            return JSONObject.NULL;
+        }
+        if (value instanceof JSONObject || value instanceof JSONArray) {
+            return value;
+        }
         if (value instanceof Map<?, ?> map) {
-            JSONObject out = new JSONObject();
-            for (Map.Entry<?, ?> entry : map.entrySet()) {
-                out.put(String.valueOf(entry.getKey()), deepConvert(entry.getValue()));
-            }
-            return out;
+            return mapToJson(new LinkedHashMap<>((Map<String, Object>) map));
         }
         if (value instanceof Collection<?> collection) {
             JSONArray array = new JSONArray();
             for (Object item : collection) {
-                array.put(deepConvert(item));
+                array.put(javaToJson(item));
             }
             return array;
         }
         return value;
     }
 
-    private static Map<String, Object> toMap(JSONObject object) {
+    private static Map<String, Object> jsonToMap(JSONObject object) {
         Map<String, Object> map = new LinkedHashMap<>();
+        if (object == null) {
+            return map;
+        }
         for (String key : object.keySet()) {
-            map.put(key, toJava(object.get(key)));
+            if ("mapType".equals(key) || "empty".equals(key)) {
+                continue;
+            }
+            map.put(key, jsonToJava(object.get(key)));
         }
         return map;
     }
 
-    private static Object toJava(Object value) {
+    private static Object jsonToJava(Object value) {
         if (value == null || JSONObject.NULL.equals(value)) {
             return null;
         }
         if (value instanceof JSONObject jsonObject) {
-            return toMap(jsonObject);
+            return jsonToMap(jsonObject);
         }
         if (value instanceof JSONArray array) {
             List<Object> list = new ArrayList<>(array.length());
             for (int i = 0; i < array.length(); i++) {
-                list.add(toJava(array.get(i)));
+                list.add(jsonToJava(array.get(i)));
             }
             return list;
+        }
+        if (value instanceof Map<?, ?> || value instanceof Collection<?>) {
+            // Should not appear in a well-formed JSONObject tree; normalize anyway.
+            return javaToJson(value) instanceof JSONObject jo ? jsonToMap(jo) : value;
         }
         return value;
     }
