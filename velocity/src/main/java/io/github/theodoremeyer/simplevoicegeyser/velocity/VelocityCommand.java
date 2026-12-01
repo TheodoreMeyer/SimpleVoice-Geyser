@@ -164,13 +164,17 @@ public final class VelocityCommand implements SimpleCommand {
         source.sendMessage(Component.text("[SVG] Reloaded Velocity proxy config."));
         if (result.webRestarted()) {
             source.sendMessage(Component.text(
-                    "[SVG] Web server restarted — clients/web branding/shared-secret apply now. "
+                    "[SVG] Web server restarted (bind/port/ssl changed). "
                             + "Connected web clients were disconnected and must rejoin."
             ));
-        } else {
+        } else if (result.message() != null && result.message().toLowerCase().contains("failed")) {
             source.sendMessage(Component.text(
                     "[SVG] Config reloaded, but the web server could not be restarted. "
                             + "Check the console and restart Velocity if needed."
+            ));
+        } else {
+            source.sendMessage(Component.text(
+                    "[SVG] Web server kept running — clients/branding/shared-secret apply without disconnect."
             ));
         }
         if (result.message() != null && !result.message().isBlank()) {

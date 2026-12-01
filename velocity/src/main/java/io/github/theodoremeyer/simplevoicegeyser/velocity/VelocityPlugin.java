@@ -141,12 +141,19 @@ public final class VelocityPlugin {
     }
 
     /**
-     * Reload {@code config.yml} from disk and restart the proxy web frontend so
-     * {@code clients.*}, branding, secrets, bind/port/ssl apply without a full
-     * Velocity restart. Active browser sessions are disconnected.
+     * Reload {@code config.yml} from disk. {@code clients.*}, branding, secrets and
+     * timeouts apply immediately. Jetty is only restarted when bind/port/ssl change
+     * (that disconnects web clients). Avoids needless 502s from stopping the site
+     * on every config tweak.
      */
     public synchronized ReloadResult reloadProxy() {
         try {
+            String oldHost = configFile.getString("proxy.bind-address", "0.0.0.0");
+            int oldPort = configFile.getInt("proxy.port", 8080);
+            String oldSsl = configFile.getString("ssl.type", "none");
+            String oldCert = configFile.getString("ssl.file.cert", "ssl/cert.pem");
+            String oldKey = configFile.getString("ssl.file.key", "ssl/key.pem");
+
             configFile.reload();
             ensureProxyDefaults();
             rebuildAuthRateLimiter();
@@ -155,9 +162,32 @@ public final class VelocityPlugin {
                 webFileManager.extractAssets();
             }
 
+            String newHost = configFile.getString("proxy.bind-address", "0.0.0.0");
+            int newPort = configFile.getInt("proxy.port", 8080);
+            String newSsl = configFile.getString("ssl.type", "none");
+            String newCert = configFile.getString("ssl.file.cert", "ssl/cert.pem");
+            String newKey = configFile.getString("ssl.file.key", "ssl/key.pem");
+
+            boolean needsWebRestart = webServer == null
+                    || !oldHost.equals(newHost)
+                    || oldPort != newPort
+                    || !oldSsl.equalsIgnoreCase(newSsl)
+                    || !oldCert.equals(newCert)
+                    || !oldKey.equals(newKey);
+
+            if (!needsWebRestart) {
+                logger.info("[Proxy] Config reloaded (clients/web/secrets apply live; web server kept running)");
+                return new ReloadResult(false, "Web server left running — clients/branding/secret already apply.");
+            }
+
             boolean webRestarted = restartWebFrontend();
             logger.info("[Proxy] Config reloaded (webRestarted={})", webRestarted);
-            return new ReloadResult(webRestarted, null);
+            return new ReloadResult(
+                    webRestarted,
+                    webRestarted
+                            ? null
+                            : "Bind/port/ssl changed but web restart failed — check console; Velocity restart may be needed."
+            );
         } catch (Exception e) {
             logger.error("[Proxy] Reload failed", e);
             return new ReloadResult(false, e.getMessage());
@@ -196,16 +226,26 @@ public final class VelocityPlugin {
     }
 
     private boolean restartWebFrontend() {
+        ProxyJettyServer previous = webServer;
         try {
-            if (webServer != null) {
-                webServer.stop();
+            if (previous != null) {
+                previous.stop();
                 webServer = null;
             }
             startWebFrontend();
             return true;
         } catch (Exception e) {
             logger.error("[Proxy] Failed to restart web frontend after reload", e);
-            return false;
+            // Best-effort: bring the site back so NPM does not keep returning 502.
+            try {
+                startWebFrontend();
+                logger.warn("[Proxy] Web frontend recovered after failed restart attempt");
+                return true;
+            } catch (Exception recovery) {
+                logger.error("[Proxy] Web frontend recovery also failed — site is down until Velocity restart", recovery);
+                webServer = null;
+                return false;
+            }
         }
     }
 
