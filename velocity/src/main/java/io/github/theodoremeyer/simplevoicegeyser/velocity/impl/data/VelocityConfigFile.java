@@ -153,15 +153,16 @@ public class VelocityConfigFile {
         if (root == null || root.isEmpty()) {
             return true;
         }
+        // Bean-introspect dump always leaves these junk keys.
         if (root.has("mapType") || root.has("empty")) {
             return true;
         }
         JSONObject proxy = root.optJSONObject("proxy");
-        if (proxy == null || (!proxy.has("port") && !proxy.has("bind-address") && !proxy.has("bind_address"))) {
-            return true;
-        }
         JSONObject clients = root.optJSONObject("clients");
-        return clients == null || clients.isEmpty();
+        boolean hasPort = proxy != null && proxy.has("port");
+        boolean hasClients = clients != null && !clients.isEmpty();
+        // The live failure mode dropped BOTH port and clients; keep valid partial fixtures.
+        return !hasPort && !hasClients;
     }
 
     static void stripCorruptionArtifacts(JSONObject root) {

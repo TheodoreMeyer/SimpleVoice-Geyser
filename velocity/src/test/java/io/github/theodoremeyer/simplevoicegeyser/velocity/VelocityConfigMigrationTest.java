@@ -130,6 +130,15 @@ class VelocityConfigMigrationTest {
                 .put("proxy", new JSONObject().put("join-timeout-seconds", 60));
         assertTrue(VelocityConfigFile.looksCorruptedOrIncomplete(broken));
 
+        JSONObject lostEverything = new JSONObject()
+                .put("proxy", new JSONObject().put("join-timeout-seconds", 60))
+                .put("web", new JSONObject().put("server-name", "Simple Voice Chat"));
+        assertTrue(VelocityConfigFile.looksCorruptedOrIncomplete(lostEverything));
+
+        JSONObject clientsOnly = new JSONObject()
+                .put("clients", new JSONObject().put("lobby", new JSONObject().put("url", "ws://x")));
+        assertFalse(VelocityConfigFile.looksCorruptedOrIncomplete(clientsOnly));
+
         JSONObject ok = new JSONObject()
                 .put("proxy", new JSONObject().put("port", 25607).put("bind-address", "0.0.0.0"))
                 .put("clients", new JSONObject().put("lobby", new JSONObject().put("url", "ws://x")));
