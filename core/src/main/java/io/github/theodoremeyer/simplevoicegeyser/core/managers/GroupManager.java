@@ -66,28 +66,31 @@ public final class GroupManager {
         if (api == null) return false;
 
         VoicechatConnection connection = api.getConnectionOf(SvgPlayer.getUniqueId());
+        if (connection == null) {
+            SvgPlayer.sendMessage(SvgCore.getPrefix() + SvgColor.DARK_RED + "Vc connection is null");
+            SvgCore.getLogger().warning(
+                    "[Groups] Cannot create/join '" + groupName + "' for "
+                            + SvgPlayer.getName() + ": voice connection is null"
+            );
+            return false;
+        }
 
         if (groups.containsKey(groupName)) { //whether the group already exists
             if (!created) { //if we can add the SvgPlayer if the group is already created
                 SvgPlayer.sendMessage(SvgCore.getPrefix() + SvgColor.DARK_RED + "Group " + groupName + "already exists.");
                 return false;
-            } else {
-                if (connection != null) {
-                    connection.setGroup(groups.get(groupName));
-                    SvgPlayer.sendMessage(SvgCore.getPrefix() + SvgColor.DARK_BLUE + "joined Group " + groupName);
-                    GroupsBroadcaster.broadcast();
-                    return true;
-                } else {
-                    SvgPlayer.sendMessage(SvgCore.getPrefix() + SvgColor.DARK_RED + "Vc connection is null");
-                    return false;
-                }
             }
+            connection.setGroup(groups.get(groupName));
+            SvgPlayer.sendMessage(SvgCore.getPrefix() + SvgColor.DARK_BLUE + "joined Group " + groupName);
+            GroupsBroadcaster.broadcast();
+            return true;
         }
 
         if (groupType == null) groupType = Type.NORMAL;
 
         // Suppress CreateGroupEvent → addGroup broadcast until setGroup so web
         // clients do not clear pending-open on a premature current=null push.
+        // Only build after connection is known so we never orphan a passwordless group.
         suppressBroadcastDepth.incrementAndGet();
         Group group;
         try {
@@ -109,20 +112,13 @@ public final class GroupManager {
             suppressBroadcastDepth.decrementAndGet();
         }
 
-        if (connection != null) {
-            if (connection.getGroup() !=null) {
-                SvgPlayer.sendMessage(SvgCore.getPrefix() + SvgColor.RED + "Leaving Group: " + connection.getGroup().getName());
-            }
-            connection.setGroup(group);
-            SvgPlayer.sendMessage(SvgCore.getPrefix() + SvgColor.BLUE + "Joined Group: " + group.getName());
-            GroupsBroadcaster.broadcast();
-            return true;
-        } else {
-            SvgPlayer.sendMessage("Connection is null!");
+        if (connection.getGroup() != null) {
+            SvgPlayer.sendMessage(SvgCore.getPrefix() + SvgColor.RED + "Leaving Group: " + connection.getGroup().getName());
         }
-
-        SvgPlayer.sendMessage("Args not used correctly");
-        return false; // The Group could not be set.
+        connection.setGroup(group);
+        SvgPlayer.sendMessage(SvgCore.getPrefix() + SvgColor.BLUE + "Joined Group: " + group.getName());
+        GroupsBroadcaster.broadcast();
+        return true;
     }
 
     /**

@@ -136,6 +136,11 @@ public final class ProxySessionManager {
             if (currentDeadline != null && currentDeadline == deadline) {
                 pendingServerChanges.remove(uuid);
                 activeSessions.remove(uuid, socket);
+                plugin.getLogger().warn(
+                        "[Proxy] Server-switch timeout for " + username
+                                + " after " + transferTimeoutSeconds
+                                + "s — closing browser session (player never arrived on next backend)"
+                );
                 socket.onProxyDisconnect();
             }
         }, transferTimeoutSeconds, TimeUnit.SECONDS);

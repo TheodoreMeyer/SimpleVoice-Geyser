@@ -130,11 +130,30 @@ public final class SvgConnection {
             }
         }
 
-        SvgCore.getLogger().debug("SvgConnection: Disconnected connection: " + uuid + " (" + reason + ")");
+        String who = player != null ? player.getName() : String.valueOf(uuid);
+        if (isClientFatalClose(code)) {
+            SvgCore.getLogger().warning(
+                    "[WebSocket] Fatal disconnect for " + who
+                            + " code=" + code
+                            + " reason=" + reason
+            );
+        } else {
+            SvgCore.getLogger().info(
+                    "[WebSocket] Disconnected " + who
+                            + " code=" + code
+                            + " reason=" + reason
+            );
+        }
 
         if (player.isOnline()) {
             player.sendMessage(SvgCore.getPrefix() + "Audio Disconnected");
         }
+    }
+
+    private static boolean isClientFatalClose(int code) {
+        return code == ConnectionStates.DisconnectCodes.PLAYER_LEAVE.getCode()
+                || code == ConnectionStates.DisconnectCodes.FATAL_ERROR.getCode()
+                || code == ConnectionStates.DisconnectCodes.PACKET_ERROR.getCode();
     }
 
     /**
@@ -149,8 +168,15 @@ public final class SvgConnection {
         try {
             session.getRemote().sendString(json.toString());
         } catch (IOException e) {
-            SvgCore.getLogger().debug("SvgConnection: Failed to send json packet", e);
-            disconnect(ConnectionStates.DisconnectCodes.FATAL_ERROR.getCode(), "Packet send failure");
+            // Transient write failures used to close with FATAL_ERROR (4004), which
+            // permanently disables web reconnect ("Fatale verbreking"). Prefer a
+            // reconnectable close so a busy audio session can recover.
+            SvgCore.getLogger().warning(
+                    "[WebSocket] Packet send failure for "
+                            + (player != null ? player.getName() : uuid)
+                            + " — closing reconnectably: " + e.getMessage()
+            );
+            disconnect(1011, "packet_send_failure");
         }
     }
 
@@ -217,6 +243,12 @@ public final class SvgConnection {
      * @param closeReason close reason
      */
     public void sendFatal(String message, int closeCode, String closeReason) {
+        SvgCore.getLogger().warning(
+                "[WebSocket] Sending fatal to "
+                        + (player != null ? player.getName() : uuid)
+                        + ": " + message
+                        + " (close=" + closeCode + "/" + closeReason + ")"
+        );
         sendError(message, true);
         disconnect(closeCode, closeReason);
     }

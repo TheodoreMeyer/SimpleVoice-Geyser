@@ -143,6 +143,11 @@ public final class JoinPacket implements Packet {
                     }
 
                     if (error instanceof PendingJoinWaiter.JoinWaitExpiredException) {
+                        SvgCore.getLogger().warning(
+                                "[WebSocket] Fatal join timeout for " + username
+                                        + " uuid=" + uuid
+                                        + " reason=join_wait_expired"
+                        );
                         socket.sendRaw(
                                 ConnectionStates.MessageType.ERROR,
                                 "You did not join the Minecraft server in time. Join the game, then try again.",
@@ -168,6 +173,11 @@ public final class JoinPacket implements Packet {
                     }
 
                     if (ready.rejected()) {
+                        SvgCore.getLogger().warning(
+                                "[WebSocket] Fatal auth reject for " + username
+                                        + " uuid=" + uuid
+                                        + " reason=" + ready.failureMessage()
+                        );
                         socket.sendRaw(
                                 ConnectionStates.MessageType.ERROR,
                                 "Authentication failed: " + ready.failureMessage(),

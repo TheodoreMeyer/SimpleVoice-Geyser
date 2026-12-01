@@ -257,6 +257,17 @@ public final class JettyWebSocket {
             return;
         }
 
+        if (fatal) {
+            String who = connection != null && connection.getPlayer() != null
+                    ? connection.getPlayer().getName()
+                    : "pre-auth";
+            SvgCore.getLogger().warning(
+                    "[WebSocket] Fatal to browser for " + who
+                            + " type=" + type.getJsonString()
+                            + " message=" + message
+            );
+        }
+
         JSONObject json = new JSONObject();
         json.put("type", type.getJsonString());
         json.put("message", message);
@@ -271,7 +282,7 @@ public final class JettyWebSocket {
         try {
             session.getRemote().sendString(json.toString());
         } catch (IOException e) {
-            SvgCore.getLogger().debug("WebSocket: Failed to send raw packet", e);
+            SvgCore.getLogger().warning("WebSocket: Failed to send raw packet: " + e.getMessage());
         }
     }
 
