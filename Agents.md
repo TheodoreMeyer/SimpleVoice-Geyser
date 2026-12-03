@@ -3,12 +3,12 @@
 Working notes and restrictions for AI coding agents (Claude, Cursor, Codex, Gemini, etc.) operating in this repository: what this project is and how it is built.
 
 **[CONTRIBUTING.md](https://github.com/TheodoreMeyer/SimpleVoice-Geyser/blob/master/CONTRIBUTING.md)** is the authoritative source for contribution guidelines. 
-It carries basic guidelines, proccesses, and the AI (Artificial Intelligence) policy. Read it before your first Pull Request (PR). It is also linked in the 
+It carries basic guidelines, processes, and the AI (Artificial Intelligence) policy. Read it before your first Pull Request (PR). It is also linked in the 
 PR template. Where this file disagrees with it, CONTRIBUTING.md wins and this file should be corrected to match it.
 
 ## What this repository is
 This repository contains the source code for SimpleVoice-Geyser - a plugin and mod for Minecraft servers extending [SimpleVoiceChat](https://modrinth.com/plugin/simple-voice-chat/) to
-allow clients to join the Svc voice chat server without needing to install the mod. It allows both Java clients and Bedrock clients (that use GeyserMc](https://geysermc.org/)) to 
+allow clients to join the Svc voice chat server without needing to install the mod. It allows both Java clients and Bedrock clients (that use [GeyserMc](https://geysermc.org/)) to 
 join the voice chat server through a web server. It does not replace SimpleVoiceChat, but instead utilizes its API to allow clients to connect.
 
 ### Branches
@@ -45,7 +45,7 @@ Testing is expected to have been complete before a PR is opened, and the tests s
 2. Braces on _every_ `if`, `for`, `while`, and `do` statement, even if the body is short or single line.
 3. Comments carry intent: explain *why* something non-obvious is done. Do not narrate what it used to do, or what the next line says. Change history belongs in the PR description.
 4. *No References to private or local material* in code or comments. No local paths, no personal notes, nothing a reviewer on Github cannot open.
-5. Clean up *only* where you are working. Dead configuration and stale comments may go, but in a seperate commit from the functional changes. Do not sweep the wider tree.
+5. Clean up *only* where you are working. Dead configuration and stale comments may go, but in a separate commit from the functional changes. Do not sweep the wider tree.
        - This also goes with this: Do not leave the scope of the original PR. If you see something that needs fixing, make a new PR for it. Do not fix it in the current PR unless it is directly related to the changes being made.
 6. Licensing is MIT. All code must be licensed under the MIT license, and all contributions must be made under the MIT license. No other licenses are allowed. If you are unsure, ask first!
        - An AI agent may not be added to any copyright or license statement. // An AI agent may not be able to determine the license of a piece of code, and may not be able to determine if it is compatible with the MIT license. If you are unsure, ask first!
