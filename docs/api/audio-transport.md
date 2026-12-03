@@ -1,98 +1,61 @@
 ---
-title: Audio Transport
+title: Audio Protocol
 layout: projects
 project: simplevoicegeyser
 ---
 
-# Audio Transport
+# Audio Protocol
 
-Simple Voice Geyser can send audio to the web client using either the legacy transport or the newer `svg-v2` transport.
+The current protocol has one audio transport. Microphone packets and server-to-client audio payloads use Opus. Clients must report Opus microphone encoding and Opus decoding support; the server rejects a session that lacks either capability.
 
-## Admin Summary
+## Session capabilities
 
-The default setting is:
+After joining, a client reports the server release and build it targets, plus feature support:
 
-```yaml
-server:
-  audio:
-    transport-mode: auto
-    allow-legacy-fallback: true
+```json
+{
+  "type": "capabilities",
+  "serverVersion": "0.2.0",
+  "serverBuild": "a1b2c3d",
+  "audio": {
+    "opusMic": true,
+    "supportsOpusDecoder": true,
+    "supportsSenderUuid": true,
+    "secureContext": true,
+    "decoder": {"opusWasm": true, "webCodecs": false}
+  }
+}
 ```
 
-`auto` is the recommended transition mode. It lets capable clients use `svg-v2` while keeping older or unsupported clients on the legacy path.
+The server acknowledges a valid report with `{"type":"capabilities_ack"}`. Capabilities describe support; they do not select a codec or transport.
 
-## Transport Modes
+## Microphone audio
 
-| Mode     | Behavior                                                                                                                                     |
-|----------|----------------------------------------------------------------------------------------------------------------------------------------------|
-| `legacy` | Server decodes incoming Simple Voice Chat Opus audio, applies distance/pan handling, converts to PCM, and sends PCM audio to the web client. |
-| `svg-v2` | Server sends the original Opus payload plus compact spatial metadata. The web client decodes and applies spatial gain/pan locally.           |
-| `auto`   | Server chooses `svg-v2` only when the web client reports compatible support. Otherwise it falls back to `legacy` when fallback is allowed.   |
+Each binary client-to-server message is one raw Opus packet (48 kHz, mono, 20 ms). PCM and codec fallback are not supported.
 
-## Fallback Behavior
+## Server-to-client audio
 
-`server.audio.allow-legacy-fallback` controls whether the server can use `legacy` when `svg-v2` is unavailable.
+Server-to-client messages use an `SV` binary frame with a 20-byte little-endian header. The header is followed by an optional sender UUID and an Opus payload.
 
-Keep this set to `true` during the migration period. It prevents older clients, unsupported browsers, or failed decoder initialization from losing audio entirely.
+| Field        |     Size | Description                                              |
+|--------------|---------:|----------------------------------------------------------|
+| `magic`      |  2 bytes | ASCII `SV`                                               |
+| `version`    |   1 byte | Frame layout version `2`                                 |
+| `flags`      |   1 byte | Packet flags                                             |
+| `sequence`   |  4 bytes | Packet sequence number                                   |
+| `panQ15`     |  2 bytes | Signed pan from -1 to 1                                  |
+| `gainQ15`    |  2 bytes | Unsigned gain from 0 to 1                                |
+| `sampleRate` |  2 bytes | Normally `48000`                                         |
+| `channels`   |   1 byte | Opus source channel count                                |
+| `codec`      |   1 byte | `1` (Opus)                                               |
+| `payloadLen` |  4 bytes | Opus payload length                                      |
+| `senderUUID` | 16 bytes | Optional big-endian speaker UUID when flag `0x08` is set |
+| `payload`    | variable | Raw Opus packet                                          |
 
-If fallback is disabled and the client cannot use `svg-v2`, the session may not have a compatible receive-audio path.
+Flags are `0x01` static packet, `0x02` distance attenuation metadata, `0x04` pan metadata, and `0x08` sender UUID. The browser decodes Opus, applies spatial metadata and per-player volume, then sends PCM to its speaker worklet.
 
-## Capability Negotiation
+## Browser microphone capture
 
-After joining, the web client sends a capability message that includes supported audio protocols and decoder support.
+The browser disables browser-side noise suppression, echo cancellation, and automatic gain control. It encodes 48 kHz mono capture as Opus. If Opus encoding is unavailable, microphone transmission is disabled and the session is rejected by capability validation.
 
-The server stores the selected transport mode for that websocket session:
-
-| Client capability                      | Server result in `auto`         |
-|----------------------------------------|---------------------------------|
-| Supports `svg-v2` and Opus WASM decode | `svg-v2`                        |
-| Missing capabilities                   | `legacy`                        |
-| Unsupported decoder                    | `legacy` if fallback is enabled |
-| Old client                             | `legacy` if fallback is enabled |
-
-The browser path currently uses the WASM decoder path for `svg-v2`. WebCodecs fields may appear in capability metadata for future app/non-browser clients, but they are not the active browser decode path.
-
-## Microphone capture
-
-The web client requests the microphone through `getUserMedia` with browser processing turned **off**:
-
-* `noiseSuppression: false`
-* `echoCancellation: false`
-* `autoGainControl: false`
-
-Browser noise suppression, echo cancellation, and auto-gain often warp the mic signal when players use the web client over the internet (WAN). That can sound robotic or metallic to listeners. Disabling those constraints keeps a cleaner raw capture for remote voice.
-
-This matches the intent of the stalled upstream change in PR #52, reapplied on current `dev`. Quiet mics can use the web **Mic Volume** / Input Sensitivity controls (software gain) instead of turning browser AGC back on.
-
-## Multi-talk decode and mix
-
-Opus is stateful per stream. Reusing one decoder for every speaker (or appending PCM for concurrent voices) can sound robotic when several people talk at once.
-
-* Server legacy path: per-sender `OpusDecoder` in `SvgAudioListener`
-* Client `svg-v2` path: per-sender Opus decoder pool (keyed by `FLAG_HAS_SENDER` UUID when present)
-* Speaker worklet: per-voice queues mixed in `process()` with a soft clamp
-
-## Developer Appendix: `svg-v2` Frame
-
-`svg-v2` binary frames use little-endian multibyte fields:
-
-| Field        |     Size | Description                   |
-|--------------|---------:|-------------------------------|
-| `magic`      |  2 bytes | ASCII `SV`                    |
-| `version`    |   1 byte | `2`                           |
-| `flags`      |   1 byte | Packet flags                  |
-| `sequence`   |  4 bytes | Packet sequence number        |
-| `panQ15`     |  2 bytes | Signed Q15 pan metadata       |
-| `gainQ15`    |  2 bytes | Unsigned Q15 gain metadata    |
-| `sampleRate` |  2 bytes | Sample rate, normally `48000` |
-| `channels`   |   1 byte | Channel count                 |
-| `codec`      |   1 byte | `1=opus`, `2=pcm16le`         |
-| `payloadLen` |  4 bytes | Codec payload length          |
-| `senderUUID` | 16 bytes | Optional; present when `FLAG_HAS_SENDER` (`0x08`) is set (big-endian UUID) |
-| `payload`    | variable | Codec payload                 |
-
-`FLAG_HAS_SENDER` (`0x08`) adds the speaker’s UUID after the 20-byte header so the web client can apply per-player receive volume. `payloadLen` still covers only the codec bytes.
-
-See [Protocol reference](https://theodoremeyer.github.io/projects/simplevoicegeyser/protocol.md) for the full websocket message flow, join payload, capability packet, and audio packet formats.
-
-Client mic Opus encoding is intentionally split into a future PR. PR #45 does not require client mic Opus encoding for `svg-v2` receive-audio transport to work.
+See the [protocol reference]({% project_link api/protocol %}) for join, authentication, and control packet details.

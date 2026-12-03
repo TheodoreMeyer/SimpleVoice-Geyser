@@ -24,7 +24,7 @@ This page documents version upgrade behavior and breaking changes.
 ### Upgrade to 0.2.0
 
 - **Folia:** region-safe EntityScheduler messaging and spatial yaw cache; same Spigot jar (`folia-supported: true`). See [Compatibility]({% project_link install/compatibility %}).
-- **Svg-App version gate** uses `client.require-latest` (default `true`: exact plugin version). Set `false` only as a temporary escape hatch to accept the same major.minor (any patch).
+- **Client version gate** uses `client.require-latest` (default `true`: exact major.minor.patch). Set `false` to accept any patch on the same major.minor line. Git build hashes identify builds and are not compared exactly.
 - **`/svg reload`** restarts Jetty; players need `svg.admin` (default op). Connected web clients are disconnected.
 - **Web UI:** SVC-style hub / Settings / Groups / volumes; wipe `plugins/<SimpleVoice-Geyser>/web/` (or Fabric `config/.../web/`) after upgrade so HTML/JS/CSS extract cleanly, then hard-refresh (`Ctrl+F5`).
 - **Create Group** offers Isolated / Normal / Open (default Isolated). A password only locks who may join — it does not mute nearby players.
@@ -49,7 +49,7 @@ Upgrade steps:
 ### Upgrade to 0.1.5
 
 - No password reset is needed. Passwords from 0.1.4 keep working.
-- New options are added to your config automatically when the server starts, and a backup of the old file is kept. The new options are `server.audio.mic.allowLegacy` and the `proxy` section.
+- New options are added to your config automatically when the server starts, and a backup of the old file is kept. The proxy section may be added when upgrading.
 - The Velocity proxy plugin is new and optional. See [Velocity Proxy Setup]({% project_link velocity %}).
 - If you run a Velocity proxy, use the same version on the proxy and on every backend.
 - Svg-App 1.1.0 works with 0.1.3, 0.1.4 and 0.1.5 servers. See [Svg-App]({% project_link app %}).

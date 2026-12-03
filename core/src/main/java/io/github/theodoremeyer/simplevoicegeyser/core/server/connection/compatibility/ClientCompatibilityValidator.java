@@ -4,10 +4,7 @@ import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import org.json.JSONObject;
 
 /**
- * Class in charge of validating the compatibility of a client based on its join packet and expected server version/build.
- * It checks for the presence and validity of clientType, type, serverVersion, and build fields, and ensures that the client is compatible with the server's expected version and build.
- * It also checks against a provided ClientTypePolicy to determine if the client type is allowed.
- * The class provides methods to validate both web clients and SVG app clients, returning a ClientCompatibilityResult indicating whether the client is accepted or rejected, along with relevant messages and codes.
+ * Validates the client-reported server release against the current release policy.
  */
 public final class ClientCompatibilityValidator {
 
@@ -27,22 +24,20 @@ public final class ClientCompatibilityValidator {
     private ClientCompatibilityValidator() {}
 
     /**
-     * Validate the Compatibility of a client based on its join packet and expected server version/build.
-     * Svg-App must match {@code expectedServerVersion} exactly ({@code requireLatest} defaults to true).
+     * Validate the client's target release version.
+     * When latest is required the release must match exactly; otherwise major and minor must match.
      *
      * @param join join packet
      * @param expectedServerVersion expected version
-     * @param expectedBrowserBuild expected build
      * @param policy type policy
      * @return Result
      */
     public static ClientCompatibilityResult validate(
             JSONObject join,
             String expectedServerVersion,
-            String expectedBrowserBuild,
             ClientTypePolicy policy
     ) {
-        return validate(join, expectedServerVersion, expectedBrowserBuild, policy, true);
+        return validate(join, expectedServerVersion, policy, true);
     }
 
     /**
@@ -50,7 +45,6 @@ public final class ClientCompatibilityValidator {
      *
      * @param join join packet
      * @param expectedServerVersion expected plugin version
-     * @param expectedBrowserBuild expected web build id
      * @param policy type policy
      * @param requireLatest when true, Svg-App must match expected version exactly;
      *                      when false, same major.minor (any patch) is accepted
@@ -59,16 +53,11 @@ public final class ClientCompatibilityValidator {
     public static ClientCompatibilityResult validate(
             JSONObject join,
             String expectedServerVersion,
-            String expectedBrowserBuild,
             ClientTypePolicy policy,
             boolean requireLatest
     ) {
         if (!join.has("clientType")) {
-            if (join.has("client")) {
-                return INVALID_CLIENT_INFO;
-            }
-            // TODO 0.1.3: Remove this browser build fallback once Web always sends clientType.serverBuild.
-            return validateBrowser(join, expectedServerVersion, expectedBrowserBuild, policy, null);
+            return INVALID_CLIENT_INFO;
         }
 
         Object rawClientType = join.opt("clientType");
@@ -99,18 +88,17 @@ public final class ClientCompatibilityValidator {
         }
 
         return switch (type) {
-            case WEB_TYPE -> validateBrowser(join, expectedServerVersion, expectedBrowserBuild, policy, clientType);
+            case WEB_TYPE -> validateBrowser(expectedServerVersion, policy, clientType, requireLatest);
             case SVG_APP_TYPE -> validateSvgApp(clientType, expectedServerVersion, requireLatest);
             default -> throw new IllegalStateException("Unexpected client type: " + type);
         };
     }
 
     private static ClientCompatibilityResult validateBrowser(
-            JSONObject join,
             String expectedServerVersion,
-            String expectedBrowserBuild,
             ClientTypePolicy policy,
-            JSONObject clientType
+            JSONObject clientType,
+            boolean requireLatest
     ) {
         if (policy != null && !policy.allows(WEB_TYPE)) {
             return ClientCompatibilityResult.rejected(
@@ -120,9 +108,7 @@ public final class ClientCompatibilityValidator {
             );
         }
 
-        String clientBuild = clientType == null
-                ? join.optString("build", "")
-                : clientType.optString("serverBuild", "");
+        String clientBuild = clientType.optString("serverBuild", "");
 
         if (clientBuild.isEmpty()) {
             return ClientCompatibilityResult.rejected(
@@ -132,29 +118,16 @@ public final class ClientCompatibilityValidator {
             );
         }
 
-        if (clientType == null && !expectedBrowserBuild.equals(clientBuild)) {
-            return ClientCompatibilityResult.rejected(
-                    "Outdated client. Please refresh.",
-                    ConnectionStates.DisconnectCodes.OUTDATED_CLIENT.getCode(),
-                    "update_required"
-            );
-        }
-
         String serverVersion = expectedServerVersion;
-        if (clientType != null) {
-            Object rawServerVersion = clientType.opt("serverVersion");
-            if (!(rawServerVersion instanceof String version) || version.trim().isEmpty()) {
-                return INVALID_CLIENT_INFO;
-            }
-            serverVersion = version.trim();
+        Object rawServerVersion = clientType.opt("serverVersion");
+        if (!(rawServerVersion instanceof String version) || version.trim().isEmpty()) {
+            return INVALID_CLIENT_INFO;
         }
+        serverVersion = version.trim();
 
-        // The Velocity proxy and backend can be built separately. Require the
-        // protocol version to match, but do not reject a compatible web client
-        // merely because its embedded Git build hash differs from the backend.
-        if (!expectedServerVersion.equals(serverVersion)) {
+        if (!compatibleVersion(expectedServerVersion, serverVersion, requireLatest)) {
             return ClientCompatibilityResult.rejected(
-                    "This web client version is not compatible with this server. Update required.",
+                    "This client targets an incompatible server release. Update required.",
                     ConnectionStates.DisconnectCodes.OUTDATED_CLIENT.getCode(),
                     "update_required"
             );
@@ -174,22 +147,32 @@ public final class ClientCompatibilityValidator {
         }
 
         String trimmed = serverVersion.trim();
-        String expected = expectedServerVersion == null ? "" : expectedServerVersion.trim();
-        boolean compatible = requireLatest
-                ? expected.equals(trimmed)
-                : sameMajorMinor(expected, trimmed);
-
-        if (!compatible) {
+        if (!compatibleVersion(expectedServerVersion, trimmed, requireLatest)) {
             return ClientCompatibilityResult.rejected(
-                    "This app version is not compatible with this server. Update the app.",
+                    "This client targets an incompatible server release. Update required.",
                     ConnectionStates.DisconnectCodes.OUTDATED_CLIENT.getCode(),
-                    "app_protocol_unsupported"
+                    "update_required"
             );
         }
 
         return ClientCompatibilityResult.accepted(
                 ClientIdentity.svgApp(trimmed, clientType.optString("serverBuild", ""))
         );
+    }
+
+    private static String releaseVersion(String value) {
+        String version = value == null ? "" : value.trim();
+        int hash = version.indexOf('#');
+        if (hash >= 0) version = version.substring(0, hash);
+        int suffix = version.indexOf('-');
+        if (suffix >= 0) version = version.substring(0, suffix);
+        return version;
+    }
+
+    private static boolean compatibleVersion(String expected, String actual, boolean requireLatest) {
+        return requireLatest
+                ? releaseVersion(expected).equals(releaseVersion(actual))
+                : sameMajorMinor(expected, actual);
     }
 
     /**

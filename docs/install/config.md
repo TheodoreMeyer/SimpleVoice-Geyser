@@ -23,16 +23,16 @@ After you change a file, run `/svg reload` (permission `svg.admin`, or the conso
 
 ## Players and chat
 
-| Option                    | Default   | What it does                                  |
-|---------------------------|-----------|-----------------------------------------------|
+| Option                    | Default   | What it does                                                                |
+|---------------------------|-----------|-----------------------------------------------------------------------------|
 | `client.vctimeout`        | `60`      | Seconds to wait after a valid web password for the player to join Minecraft |
-| `client.idletimeout`      | `2`       | Minutes of silence before a player is dropped |
-| `client.requireBedrock`   | `false`   | Only Bedrock players may join                 |
-| `client.useEmoteForSVG`   | `true`    | Bedrock players open the menu with an emote   |
-| `client.web-chat-enabled` | `true`    | Web and app players can write in game chat    |
-| `client.join-message`     | on        | Message for players who have no password yet  |
-| `client.allowedTypes`     | allow all | Which clients may join: the page, the app     |
-| `client.require-latest`   | `true`    | Svg-App must match the plugin version exactly |
+| `client.idletimeout`      | `2`       | Minutes of silence before a player is dropped                               |
+| `client.requireBedrock`   | `false`   | Only Bedrock players may join                                               |
+| `client.useEmoteForSVG`   | `true`    | Bedrock players open the menu with an emote                                 |
+| `client.web-chat-enabled` | `true`    | Web and app players can write in game chat                                  |
+| `client.join-message`     | on        | Message for players who have no password yet                                |
+| `client.allowedTypes`     | allow all | Which clients may join: the page, the app                                   |
+| `client.require-latest`   | `true`    | Require exact release version; `false` accepts the same major.minor line    |
 
 The idle timeout can be 0.5 to 10 minutes. On a Velocity network the proxy uses its own fixed 2 minutes.
 
@@ -42,7 +42,7 @@ If `useEmoteForSVG` clashes with Geyser, turn off `off-hand-emote` in Geyser's c
 
 {% dropdownStart Allow only the web page, or only the app %}
 
-By default both are allowed. The setting has two parts:
+By default, both are allowed. The setting has two parts:
 
 - `list` holds client names. There are two: `Web` (the browser page) and `Svg-App` (the Android app).
 - `isBlackList: true` blocks the names in the list. `isBlackList: false` allows only the names in the list.
@@ -195,48 +195,7 @@ With the defaults, 5 wrong logins within 3 minutes lock the player out for 8 min
 
 ## Audio
 
-You only need these if voice sounds wrong. The defaults work for most servers.
-
-The options are under `server.audio`.
-
-| Option                  | Default | What it does                                    |
-|-------------------------|---------|-------------------------------------------------|
-| `transport-mode`        | `auto`  | How sound reaches clients: auto, legacy, svg-v2 |
-| `allow-legacy-fallback` | `true`  | Let older clients use the legacy path           |
-| `mic.allowLegacy`       | `true`  | Accept the older microphone format              |
-
-{% dropdownStart Require the newer microphone format %}
-
-Modern clients send the microphone as {% hoverStart **Opus** %}
-
-A compressed audio format that uses far less bandwidth.
-
-{% hoverEnd %}. Older clients, such as Svg-App 1.0.x, send {% hoverStart **PCM** %}
-
-Raw uncompressed audio.
-
-{% hoverEnd %}. Both are accepted by default.
-
-1. Open the config file.
-2. Set `server.audio.mic.allowLegacy` to `false`.
-3. Run `/svg reload`.
-4. Check it: a client that can only send PCM is refused with "This server requires Opus microphone audio."
-
-{% dropdownEnd %}
-
-{% dropdownStart What the sound transport modes mean %}
-
-| Mode     | What the server does                                               |
-|----------|--------------------------------------------------------------------|
-| `auto`   | Uses `svg-v2` for clients that support it, `legacy` for the others |
-| `svg-v2` | Same as `auto` today                                               |
-| `legacy` | Always converts the sound on the server and sends it as raw audio  |
-
-Keep `allow-legacy-fallback` on `true`. If you turn it off, a client that cannot use `svg-v2` may get no sound at all.
-
-Developers can read how the sound is packed in [Audio Transport]({% project_link api/audio-transport %}).
-
-{% dropdownEnd %}
+Microphone and server-to-client audio use Opus. Clients must support Opus microphone encoding and decoding; sessions without those capabilities are rejected. There are no audio codec or transport selection settings. See [Audio Protocol]({% project_link api/audio-transport %}).
 
 ---
 
@@ -299,11 +258,6 @@ server:
     auth-lock-duration: 8
 
   audio:
-    transport-mode: auto
-    allow-legacy-fallback: true
-    mic:
-      allowLegacy: true
-
 proxy:
   enabled: false
   control-url: ""

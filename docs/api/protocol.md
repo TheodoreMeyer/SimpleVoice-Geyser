@@ -32,12 +32,12 @@ Use `wss://` for public deployments. Browsers may restrict microphone access on 
 
 The protocol uses two websocket message classes:
 
-| Direction        | Message class | Purpose                                                   |
-|------------------|---------------|-----------------------------------------------------------|
-| Client to server | JSON text     | Join, capabilities, chat                                  |
-| Server to client | JSON text     | Status, errors, chat, capabilities acknowledgement        |
-| Client to server | Binary        | Microphone audio                                          |
-| Server to client | Binary        | Receive audio, either legacy PCM or `svg-v2` framed audio |
+| Direction        | Message class | Purpose                                            |
+|------------------|---------------|----------------------------------------------------|
+| Client to server | JSON text     | Join, capabilities, chat                           |
+| Server to client | JSON text     | Status, errors, chat, capabilities acknowledgement |
+| Client to server | Binary        | Microphone audio                                   |
+| Server to client | Binary        | Opus audio in the framed packet format             |
 
 ## Join Form And Join Packets
 
@@ -67,18 +67,7 @@ Browser assets are served by the plugin build, so web joins identify the built-i
 }
 ```
 
-For transition compatibility, legacy browser joins with top-level `build` are still accepted:
-
-```json
-{
-  "type": "join",
-  "username": "PlayerName",
-  "password": "password-value",
-  "build": "<SvgCore.BUILD_ID>"
-}
-```
-
-In both forms, the browser build value is validated exactly against `SvgCore.BUILD_ID`.
+The browser build id identifies the built artifact. Compatibility is based on `serverVersion`, not an exact Git hash match.
 
 ### Svg-App Join
 
@@ -98,13 +87,13 @@ Native Android app releases are independent from plugin commit hashes, so Svg-Ap
 
 Client type fields:
 
-| Field                      | Meaning                                      | Validation                                          |
-|----------------------------|----------------------------------------------|-----------------------------------------------------|
-| `clientType.type`          | Client family identifier.                    | Required string. Supported values: `Web`, `Svg-App`. |
-| `clientType.serverVersion` | Project/server version targeted by client.  | Required string for structured client joins.        |
-| `clientType.serverBuild`   | Browser build id targeted by built-in Web.   | Required for `Web`; optional for `Svg-App`.          |
+| Field                      | Meaning                                    | Validation                                           |
+|----------------------------|--------------------------------------------|------------------------------------------------------|
+| `clientType.type`          | Client family identifier.                  | Required string. Supported values: `Web`, `Svg-App`. |
+| `clientType.serverVersion` | Project/server version targeted by client. | Required string for structured client joins.         |
+| `clientType.serverBuild`   | Browser build id targeted by built-in Web. | Required for `Web`; optional for `Svg-App`.          |
 
-`clientType` is independent from `svg-v2` audio framing. It describes the app/server websocket compatibility contract as a whole; `svg-v2` is only one negotiated server-to-client audio transport after authentication.
+`clientType` describes the client family. Release compatibility is controlled by `client.require-latest`: `true` requires the exact `major.minor.patch`; `false` accepts the same `major.minor` line. The build id is diagnostic identification and is not matched exactly.
 
 ### Client Type Filtering
 
@@ -121,19 +110,17 @@ When `isBlackList` is `true`, listed client types are rejected. When `false`, on
 
 Validation order:
 
-| Condition                                            | Result                                                                 |
-|------------------------------------------------------|------------------------------------------------------------------------|
-| No `clientType` and no old `client` object            | Run legacy browser `build` validation.                                 |
-| Missing or outdated browser build                    | Server sends an error and closes with `4008` / `update_required`.      |
-| `clientType` is not an object                        | Server sends an error and closes with `4005` / `invalid_client_info`.  |
-| Missing or blank `clientType.type`                   | Server sends an error and closes with `4005` / `invalid_client_info`.  |
+| Condition                                            | Result                                                                    |
+|------------------------------------------------------|---------------------------------------------------------------------------|
+| No `clientType`                                      | Server sends an error and closes with `4005` / `invalid_client_info`.     |
+| Web client has no `serverBuild` identifier           | Server sends an error and closes with `4008` / `update_required`.         |
+| `clientType` is not an object                        | Server sends an error and closes with `4005` / `invalid_client_info`.     |
+| Missing or blank `clientType.type`                   | Server sends an error and closes with `4005` / `invalid_client_info`.     |
 | Unknown or config-blocked `clientType.type`          | Server sends an error and closes with `4005` / `unsupported_client_type`. |
-| `Web` has missing or outdated `serverBuild`          | Server sends an error and closes with `4008` / `update_required`.      |
-| `Svg-App` has missing or mismatched `serverVersion`  | Server sends an error and closes with `4008` / `app_protocol_unsupported`. |
-| Old Android `client.kind/version/protocol` metadata  | Server sends an error and closes with `4005` / `invalid_client_info`.  |
-| Invalid username/password                            | Server sends an error after compatibility succeeds.                    |
-| Player is not allowed to use the web voice bridge    | Server sends an error after compatibility succeeds.                    |
-| Successful authentication                            | Server creates the voice bridge connection and sends a status message. |
+| Client has a missing or incompatible `serverVersion` | Server sends an error and closes with `4008` / `update_required`.         |
+| Invalid username/password                            | Server sends an error after compatibility succeeds.                       |
+| Player is not allowed to use the web voice bridge    | Server sends an error after compatibility succeeds.                       |
+| Successful authentication                            | Server creates the voice bridge connection and sends a status message.    |
 
 The server stores validated client identity for diagnostics, but it must not log passwords or complete join packets.
 
@@ -147,20 +134,23 @@ Successful join response:
 }
 ```
 
-After this status message, the current browser client sends its audio capability packet.
+The client reports session version/build and feature capabilities in a capabilities packet.
 
 ## Capability Packet
 
-The capability packet lets the server choose `legacy` or `svg-v2` per websocket session.
+The capability packet reports the client's target server build and feature support. It does not select audio implementations.
 
 Client to server:
 
 ```json
 {
   "type": "capabilities",
+  "serverVersion": "0.2.0",
+  "serverBuild": "a1b2c3d",
   "audio": {
-    "protocols": ["legacy", "svg-v2"],
+    "opusMic": true,
     "supportsOpusDecoder": true,
+    "supportsSenderUuid": true,
     "secureContext": true,
     "decoder": {
       "opusWasm": true,
@@ -174,27 +164,26 @@ Client to server:
 
 Notes:
 
-| Field                       | Meaning                                                                               |
-|-----------------------------|---------------------------------------------------------------------------------------|
-| `audio.protocols`           | Supported receive-audio transports. Unsupported/degraded browsers send only `legacy`. |
-| `audio.supportsOpusDecoder` | Whether the client can decode Opus for `svg-v2` receive audio.                        |
-| `audio.secureContext`       | Browser secure-context state.                                                         |
-| `audio.decoder.opusWasm`    | Whether the browser WASM Opus decoder is ready.                                       |
-| `audio.decoder.webCodecs`   | Reserved for future app/non-browser clients. The current browser path is WASM-only.   |
+| Field                       | Meaning                                                                  |
+|-----------------------------|--------------------------------------------------------------------------|
+| `serverVersion`             | Release version the client was built against.                            |
+| `serverBuild`               | Git/build identifier the client was built against; not compared exactly. |
+| `audio.opusMic`             | Client can encode microphone audio as Opus. Required.                    |
+| `audio.supportsOpusDecoder` | Client can decode server-to-client Opus. Required.                       |
+| `audio.supportsSenderUuid`  | Client can parse the sender UUID included in framed audio. Required.     |
+| `audio.secureContext`       | Browser secure-context state.                                            |
+| `audio.decoder.opusWasm`    | Browser WASM Opus decoder readiness.                                     |
+| `audio.decoder.webCodecs`   | Other decoder implementation availability.                               |
 
 Server acknowledgement:
 
 ```json
 {
-  "type": "capabilities_ack",
-  "selectedMode": "svg-v2",
-  "fallbackCount": 0
+  "type": "capabilities_ack"
 }
 ```
 
-`selectedMode` is either `legacy` or `svg-v2`.
-
-If `server.audio.transport-mode` is `auto`, the server selects `svg-v2` only when the client reports compatible protocol and decoder support. Otherwise, it uses `legacy` when `server.audio.allow-legacy-fallback` is enabled.
+Missing required Opus capabilities reject the session. There is no codec or transport fallback.
 
 ## Chat Packet
 
@@ -232,11 +221,11 @@ Public in-game chat is pushed to authenticated web clients:
 }
 ```
 
-| Source | Behavior |
-|--------|----------|
-| Player chats in Minecraft | All web clients get `<Name> message`. |
-| Web client sends chat | Peers get `<Name> message`; sender keeps local `[You]`. |
-| Cancelled chat events (mute plugins, etc.) | Not mirrored. |
+| Source                                     | Behavior                                                |
+|--------------------------------------------|---------------------------------------------------------|
+| Player chats in Minecraft                  | All web clients get `<Name> message`.                   |
+| Web client sends chat                      | Peers get `<Name> message`; sender keeps local `[You]`. |
+| Cancelled chat events (mute plugins, etc.) | Not mirrored.                                           |
 
 Whispers / private messages / commands are not mirrored.
 
@@ -260,7 +249,7 @@ Supported text packet `type` values:
 | `error`            | Recoverable or fatal error message.       |
 | `chat`             | Chat message delivered to the web client. |
 | `generic`          | Non-specific informational message.       |
-| `capabilities_ack` | Audio transport selection response.       |
+| `capabilities_ack` | Required session capabilities accepted.   |
 
 When `fatal` is `true`, the browser stops reconnecting automatically.
 
@@ -284,45 +273,15 @@ Known close reasons used by compatibility validation:
 |--------|------------------------------|-----------------------------------------------------------|
 | `4005` | `invalid_client_info`        | Client type metadata is malformed or incomplete.          |
 | `4005` | `unsupported_client_type`    | The client type is unknown or blocked by config.          |
-| `4008` | `update_required`            | Browser build id is missing or stale.                     |
-| `4008` | `app_protocol_unsupported`   | Svg-App targets an unsupported server version.            |
+| `4008` | `update_required`            | Client targets an incompatible server release.            |
 
 ## Client To Server Audio
 
-The 0.1.2-3 web client sends microphone audio as binary websocket frames after authentication.
+After the capability acknowledgement, each client binary frame contains one raw Opus packet (48 kHz, mono, 20 ms). No PCM encoding is accepted.
 
-Current packet shape:
+## Server To Client Audio
 
-| Field              | Value                           |
-|--------------------|---------------------------------|
-| Encoding           | PCM signed 16-bit little-endian |
-| Channels           | Mono                            |
-| Sample rate        | 48000 Hz                        |
-| Samples per packet | 960                             |
-| Bytes per packet   | 1920                            |
-
-The server validates the packet as 960 PCM samples, encodes it to Opus through the Simple Voice Chat API, and forwards it into the voice chat connection.
-
-Client mic Opus encoding is intentionally split into a future PR. It is not part of the 0.1.2 PR #45 protocol changes.
-
-## Server To Client Legacy Audio
-
-In `legacy` mode, server-to-client audio is a raw binary PCM frame without an envelope.
-
-Packet shape:
-
-| Field           | Value                                             |
-|-----------------|---------------------------------------------------|
-| Encoding        | PCM signed 16-bit little-endian                   |
-| Channels        | Usually stereo after server-side spatial handling |
-| Sample rate     | 48000 Hz                                          |
-| Envelope/header | None                                              |
-
-The browser treats non-`svg-v2` binary frames as legacy PCM.
-
-## Server To Client `svg-v2` Audio
-
-In `svg-v2` mode, server-to-client audio uses a versioned binary frame. Multibyte fields are little-endian.
+Server-to-client audio uses one framed Opus format. Multibyte fields are little-endian.
 
 | Field        |     Size | Description                                |
 |--------------|---------:|--------------------------------------------|
@@ -334,7 +293,7 @@ In `svg-v2` mode, server-to-client audio uses a versioned binary frame. Multibyt
 | `gainQ15`    |  2 bytes | Unsigned Q15 gain metadata, `0.0` to `1.0` |
 | `sampleRate` |  2 bytes | Sample rate, normally `48000`              |
 | `channels`   |   1 byte | Source channel count                       |
-| `codec`      |   1 byte | `1=opus`, `2=pcm16le`                      |
+| `codec`      |   1 byte | `1=opus`                                   |
 | `payloadLen` |  4 bytes | Codec payload length                       |
 | `senderUUID` | 16 bytes | Optional; when `FLAG_HAS_SENDER` is set    |
 | `payload`    | variable | Codec payload                              |
@@ -348,7 +307,7 @@ Known flag values:
 | `FLAG_HAS_PAN`             | `0x04` | Frame includes pan metadata.                     |
 | `FLAG_HAS_SENDER`          | `0x08` | 16-byte big-endian sender UUID follows header.   |
 
-The current `svg-v2` receive path usually sends Opus payloads with compact spatial metadata and the sender UUID. The browser decodes the payload, applies pan/gain, then multiplies by the user’s per-player receive volume before enqueueing PCM into the speaker worklet.
+The browser decodes the Opus payload, applies pan/gain, then applies per-player receive volume before enqueueing PCM into the speaker worklet.
 
 ### Server To Client `voice_players`
 
@@ -379,14 +338,14 @@ After authentication and whenever groups change (create/remove/join/leave), the 
 }
 ```
 
-| Field | Meaning |
-|-------|---------|
-| `groups[].name` | SVC group name |
-| `groups[].type` | `OPEN`, `NORMAL`, or `ISOLATED` |
-| `groups[].hasPassword` | Whether a password is required (secret never sent) |
-| `current` | Joined group name for this player, or `null` |
-| `currentType` / `currentHasPassword` | Metadata for the joined group |
-| `members` | Online players in `current`: `{ uuid, name, self }` |
+| Field                                | Meaning                                             |
+|--------------------------------------|-----------------------------------------------------|
+| `groups[].name`                      | SVC group name                                      |
+| `groups[].type`                      | `OPEN`, `NORMAL`, or `ISOLATED`                     |
+| `groups[].hasPassword`               | Whether a password is required (secret never sent)  |
+| `current`                            | Joined group name for this player, or `null`        |
+| `currentType` / `currentHasPassword` | Metadata for the joined group                       |
+| `members`                            | Online players in `current`: `{ uuid, name, self }` |
 
 ### Client To Server `join_group` / `leave_group` / `create_group`
 
@@ -406,35 +365,33 @@ After authentication and whenever groups change (create/remove/join/leave), the 
 
 Password is **join-only** (who may enter). It does **not** change audio isolation — that is entirely `groupType`:
 
-| `groupType` | Nearby outsiders hear members? | Members hear nearby outsiders? |
-|-------------|--------------------------------|--------------------------------|
-| `isolated` (default) | No | No |
-| `normal` | No | Yes |
-| `open` | Yes (party line) | Yes |
+| `groupType`          | Nearby outsiders hear members? | Members hear nearby outsiders? |
+|----------------------|--------------------------------|--------------------------------|
+| `isolated` (default) | No                             | No                             |
+| `normal`             | No                             | Yes                            |
+| `open`               | Yes (party line)               | Yes                            |
 
 Empty `password` = no join lock; a non-empty password requires the password to join. Failures return a normal `error` status message; success is followed by an updated `groups` push (after the creator has joined, so `current` matches the new group).
 
 ## Compatibility Rules
 
-| Client/server state                                            | Expected behavior                               |
-|----------------------------------------------------------------|-------------------------------------------------|
-| New client, `transport-mode=auto`, decoder ready               | Server selects `svg-v2`.                        |
-| New client, decoder unavailable                                | Server uses `legacy` when fallback is enabled.  |
-| Old client with no capability packet                           | Server remains on `legacy`.                     |
-| `transport-mode=legacy`                                        | Server always uses `legacy`.                    |
-| `transport-mode=svg-v2`, fallback disabled, unsupported client | No compatible receive-audio path is guaranteed. |
+| Client/server state                                          | Expected behavior                                             |
+|--------------------------------------------------------------|---------------------------------------------------------------|
+| `require-latest=true`                                        | Exact `major.minor.patch`; Git hash does not need to match.   |
+| `require-latest=false`                                       | Same `major.minor`; patch and Git build may differ.           |
+| Missing Opus microphone encoding or Opus decoding capability | Session is rejected; there is no fallback codec or transport. |
+| Unknown client type or missing session identity              | Session is rejected before authentication.                    |
 
 ## Local Manual Testing Checklist
 
-- Web join with matching `clientType.serverBuild` joins successfully.
-- Legacy browser join with matching top-level `build` still joins successfully.
-- Web join with missing or stale build is rejected with `4008` / `update_required`.
+- Web join with a compatible `clientType.serverVersion` joins successfully regardless of Git hash.
+- Client with incompatible release version is rejected with `4008` / `update_required`.
 - Svg-App join with `clientType.type = "Svg-App"` and matching `serverVersion` reaches normal authentication without browser build.
 - Svg-App wrong password follows the existing authentication failure path.
-- Svg-App server-version mismatch receives `4008` / `app_protocol_unsupported`.
+- Client release mismatch receives `4008` / `update_required`.
 - Malformed or old Android metadata receives `4005` and does not reach authentication.
 - Client type blacklist and whitelist modes reject the expected client types before authentication.
 - Authenticated Svg-App client sends `capabilities` and receives `capabilities_ack`.
 - Svg-App chat send/receive works after authentication.
-- Svg-App microphone audio still sends PCM16LE frames after join unless a later app version implements `svg-v2` send/receive.
-- Server-to-client legacy and `svg-v2` audio behavior remain unchanged.
+- Client Opus capability report receives `capabilities_ack`; missing required capabilities are rejected.
+- Both microphone and server-to-client binary audio use Opus.

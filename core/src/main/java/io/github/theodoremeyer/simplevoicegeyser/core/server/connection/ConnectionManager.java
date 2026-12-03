@@ -3,8 +3,8 @@ package io.github.theodoremeyer.simplevoicegeyser.core.server.connection;
 import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 import io.github.theodoremeyer.simplevoicegeyser.core.api.sender.SvgPlayer;
-import io.github.theodoremeyer.simplevoicegeyser.core.audio.AudioSessionNegotiation;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.compatibility.ClientIdentity;
+import io.github.theodoremeyer.simplevoicegeyser.core.session.SessionNegotiation;
 import org.eclipse.jetty.websocket.api.Session;
 
 import java.util.Collection;
@@ -28,17 +28,17 @@ public final class ConnectionManager {
     public ConnectionManager() {}
 
     /**
-     * Connect a Session, and hold Identity and AudioSessionNegotiation for the player.
+     * Connect a session and retain client identity and reported session information.
      * @param session Session to connect
      * @param player player Session represents
-     * @param audioNegotiation the negotiation session
+     * @param sessionNegotiation reported release, build, and capabilities
      * @param clientIdentity Client's Identity
      * @return the SvgConnection
      */
     public SvgConnection connect(
             Session session,
             SvgPlayer player,
-            AudioSessionNegotiation audioNegotiation,
+            SessionNegotiation sessionNegotiation,
             ClientIdentity clientIdentity
     ) {
 
@@ -55,7 +55,7 @@ public final class ConnectionManager {
             );
         }
 
-        SvgConnection connection = new SvgConnection(session, player, audioNegotiation, clientIdentity);
+        SvgConnection connection = new SvgConnection(session, player, sessionNegotiation, clientIdentity);
         connections.put(player.getUniqueId(), connection);
 
         SvgCore.getLogger().info(

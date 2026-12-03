@@ -2,9 +2,9 @@ package io.github.theodoremeyer.simplevoicegeyser.core.server.packets;
 
 import de.maxhenkel.voicechat.api.Group;
 import de.maxhenkel.voicechat.api.VoicechatConnection;
+import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 import io.github.theodoremeyer.simplevoicegeyser.core.api.sender.SvgPlayer;
-import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.SvgConnection;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth.AuthException;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth.AuthResponse;
@@ -46,7 +46,6 @@ public final class JoinPacket implements Packet {
         ClientCompatibilityResult compatibility = ClientCompatibilityValidator.validate(
                 json,
                 SvgCore.VERSION,
-                SvgCore.BUILD_ID,
                 ClientTypePolicy.fromConfig(SvgCore.getConfig()),
                 requireLatest
         );
@@ -209,7 +208,7 @@ public final class JoinPacket implements Packet {
         SvgConnection connection = SvgCore.getConnectionManager().connect(
                 socket.getSession(),
                 player,
-                socket.getAudioNegotiation(),
+                socket.getSessionNegotiation(),
                 clientIdentity
         );
 
