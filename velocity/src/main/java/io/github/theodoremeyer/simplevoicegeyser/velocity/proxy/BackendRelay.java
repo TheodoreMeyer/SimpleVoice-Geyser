@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 /**
  * Bridges a browser WebSocket session to the WebSocket of a SimpleVoice-Geyser
@@ -24,6 +25,7 @@ public final class BackendRelay {
     private static final int MAX_MESSAGE_SIZE = 1024 * 1024;
     private final Session clientSession;
     private final Logger logger;
+    private final Consumer<String> onBackendText;
     private static final HttpClient HTTP_CLIENT = HttpClient.newHttpClient();
     private final AtomicLong connectionIdCounter = new AtomicLong();
     private volatile WebSocket backendSocket;
@@ -43,8 +45,20 @@ public final class BackendRelay {
      * @param logger        logger used for diagnostics
      */
     public BackendRelay(Session clientSession, Logger logger) {
+        this(clientSession, logger, null);
+    }
+
+    /**
+     * Create a relay for the given browser session with a backend text hook.
+     *
+     * @param clientSession the browser WebSocket session to serve
+     * @param logger        logger used for diagnostics
+     * @param onBackendText optional callback for complete backend text frames (before/alongside client forward)
+     */
+    public BackendRelay(Session clientSession, Logger logger, Consumer<String> onBackendText) {
         this.clientSession = clientSession;
         this.logger = logger;
+        this.onBackendText = onBackendText;
     }
 
     /**
@@ -71,7 +85,11 @@ public final class BackendRelay {
                                 return;
                             }
                             if (error != null) {
-                                logger.error("Failed to connect backend relay to {}", backendUrl, error);
+                                logger.error(
+                                        "[Proxy] Backend relay connect failed to {} — closing browser: {}",
+                                        backendUrl,
+                                        error.toString()
+                                );
                                 closeBackend(1011, "backend_connect_failed");
                                 closeClient(1011, "backend_connect_failed");
                                 return;
@@ -192,7 +210,11 @@ public final class BackendRelay {
                         }
                     }
                     if (error != null && isCurrent(socket, connectionId)) {
-                        logger.debug("Failed to send backend {} frame", frameType, error);
+                        logger.warn(
+                                "[Proxy] Backend {} send failed — closing browser reconnectably: {}",
+                                frameType,
+                                error.toString()
+                        );
                         // Invalidate the relay so queued frames are skipped after a real send failure.
                         close(1011, "backend_send_failed");
                     }
@@ -226,7 +248,20 @@ public final class BackendRelay {
             textSize += data.length();
             if (last) {
                 String text = textBuffer.toString(); textBuffer.setLength(0); textSize = 0;
-                if (connectionId == currentConnectionId) try { clientSession.getRemote().sendString(text); } catch (Exception e) { logger.debug("Failed to forward backend text frame", e); }
+                if (connectionId == currentConnectionId) {
+                    if (onBackendText != null) {
+                        try {
+                            onBackendText.accept(text);
+                        } catch (Exception e) {
+                            logger.debug("Backend text hook failed", e);
+                        }
+                    }
+                    try {
+                        clientSession.getRemote().sendString(text);
+                    } catch (Exception e) {
+                        logger.debug("Failed to forward backend text frame", e);
+                    }
+                }
             }
             socket.request(1); return CompletableFuture.completedFuture(null);
         }
@@ -255,11 +290,30 @@ public final class BackendRelay {
             socket.request(1); return CompletableFuture.completedFuture(null);
         }
         @Override public CompletionStage<?> onClose(WebSocket socket, int code, String reason) {
-            if (connectionId == currentConnectionId) closeClient(code, reason == null ? "backend_closed" : reason);
+            if (connectionId == currentConnectionId) {
+                String closeReason = reason == null ? "backend_closed" : reason;
+                if (code == 4003 || code == 4004 || code == 4005) {
+                    logger.warn(
+                            "[Proxy] Backend closed browser with fatal-class code={} reason={}",
+                            code,
+                            closeReason
+                    );
+                } else {
+                    logger.info(
+                            "[Proxy] Backend closed relay code={} reason={}",
+                            code,
+                            closeReason
+                    );
+                }
+                closeClient(code, closeReason);
+            }
             return CompletableFuture.completedFuture(null);
         }
         @Override public void onError(WebSocket socket, Throwable error) {
-            if (connectionId == currentConnectionId) { logger.debug("Backend websocket error", error); closeClient(1011, "backend_error"); }
+            if (connectionId == currentConnectionId) {
+                logger.warn("[Proxy] Backend websocket error — closing browser: {}", error.toString());
+                closeClient(1011, "backend_error");
+            }
         }
     }
 }

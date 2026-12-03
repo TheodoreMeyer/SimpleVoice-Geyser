@@ -1,7 +1,7 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.server.connection.compatibility;
 
 import io.github.theodoremeyer.simplevoicegeyser.core.BuildInfo;
-import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.ConnectionStates;
+import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
 
@@ -99,6 +99,54 @@ class ClientCompatibilityValidatorTest {
         assertFalse(result.accepted());
         assertEquals("This app version is not compatible with this server. Update the app.", result.message());
         assertEquals(ConnectionStates.DisconnectCodes.OUTDATED_CLIENT.getCode(), result.closeCode());
+        assertEquals("app_protocol_unsupported", result.closeReason());
+    }
+
+    @Test
+    void acceptsSvgAppSameMajorMinorWhenRequireLatestIsFalse() {
+        ClientCompatibilityResult result = ClientCompatibilityValidator.validate(
+                joinWithClientType(new JSONObject()
+                        .put("type", "Svg-App")
+                        .put("serverVersion", "0.2.1")),
+                "0.2.0-SNAPSHOT",
+                BUILD_ID,
+                ALLOW_ALL,
+                false
+        );
+
+        assertTrue(result.accepted());
+        assertEquals(ClientIdentity.svgApp("0.2.1", ""), result.identity());
+    }
+
+    @Test
+    void rejectsSvgAppOtherMajorMinorWhenRequireLatestIsFalse() {
+        ClientCompatibilityResult result = ClientCompatibilityValidator.validate(
+                joinWithClientType(new JSONObject()
+                        .put("type", "Svg-App")
+                        .put("serverVersion", "0.1.4")),
+                "0.2.0-SNAPSHOT",
+                BUILD_ID,
+                ALLOW_ALL,
+                false
+        );
+
+        assertFalse(result.accepted());
+        assertEquals("app_protocol_unsupported", result.closeReason());
+    }
+
+    @Test
+    void rejectsSvgAppPatchMismatchWhenRequireLatestIsTrue() {
+        ClientCompatibilityResult result = ClientCompatibilityValidator.validate(
+                joinWithClientType(new JSONObject()
+                        .put("type", "Svg-App")
+                        .put("serverVersion", "0.2.1")),
+                "0.2.0-SNAPSHOT",
+                BUILD_ID,
+                ALLOW_ALL,
+                true
+        );
+
+        assertFalse(result.accepted());
         assertEquals("app_protocol_unsupported", result.closeReason());
     }
 

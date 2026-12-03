@@ -1,22 +1,93 @@
+import { initContributorsShowcase } from "./contributors.js";
+import { initPlayerIdentity, hidePlayerIdentity } from "./player-identity.js";
+import { setFloodgateUsernamePrefix } from "./skin-url.js";
+import { initTheme } from "./theme.js";
 import { SvgBuilder } from "./utils/builder.js";
 import { SvgLang } from "./utils/lang.js";
 import { SvgWebSocket } from "./websocket.js";
 
+// Safety net if the inline cleaner in index.html did not run
+try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("_svg")) {
+        url.searchParams.delete("_svg");
+        const clean = `${url.pathname}${url.search}${url.hash}`;
+        history.replaceState(null, "", clean || url.pathname);
+    }
+} catch {
+    // ignore
+}
+
+await SvgLang.loadWebConfig();
+setFloodgateUsernamePrefix(SvgLang.webBranding.floodgateUsernamePrefix);
 SvgLang.detectLanguage();
+SvgLang.applyBranding();
+initTheme(SvgLang.webBranding);
+initPlayerIdentity();
+await initContributorsShowcase(SvgLang.webBranding);
 
 const client = SvgBuilder.fromDocument().build();
 
 await client.start();
 
-// TODO Make a better alert overlay; this was just implemented haphazardly
+const ALERT_AUTO_DISMISS_MS = 60_000;
 const alertOverlay = document.getElementById("alertOverlay");
 const alertMessage = document.getElementById("alertMessage");
-document.getElementById("closeAlertOverlayBtn").addEventListener("click", (_) => {
+let alertDismissTimer = null;
+
+const pendingJoinSecondsEl = document.getElementById("pendingJoinSeconds");
+let pendingJoinCountdownTimer = null;
+
+function stopPendingJoinCountdown() {
+    if (pendingJoinCountdownTimer !== null) {
+        clearInterval(pendingJoinCountdownTimer);
+        pendingJoinCountdownTimer = null;
+    }
+    document.body.classList.remove("pending-minecraft-join");
+}
+
+function startPendingJoinCountdown(joinTimeoutSeconds) {
+    stopPendingJoinCountdown();
+    document.body.classList.add("pending-minecraft-join");
+    let remaining = Number.isFinite(joinTimeoutSeconds)
+        ? Math.max(1, Math.floor(joinTimeoutSeconds))
+        : (SvgLang.webBranding.joinTimeoutSeconds || 60);
+    if (pendingJoinSecondsEl) {
+        pendingJoinSecondsEl.textContent = String(remaining);
+    }
+    pendingJoinCountdownTimer = setInterval(() => {
+        remaining -= 1;
+        if (pendingJoinSecondsEl) {
+            pendingJoinSecondsEl.textContent = String(Math.max(0, remaining));
+        }
+        if (remaining <= 0) {
+            stopPendingJoinCountdown();
+        }
+    }, 1000);
+}
+
+function hideAlertOverlay() {
+    if (alertDismissTimer !== null) {
+        clearTimeout(alertDismissTimer);
+        alertDismissTimer = null;
+    }
     alertOverlay.classList.add("dev-hidden");
+}
+
+document.getElementById("closeAlertOverlayBtn").addEventListener("click", (_) => {
+    hideAlertOverlay();
 });
+
 function showAlertOverlay(message) {
     alertMessage.innerText = message;
     alertOverlay.classList.remove("dev-hidden");
+    if (alertDismissTimer !== null) {
+        clearTimeout(alertDismissTimer);
+    }
+    alertDismissTimer = setTimeout(() => {
+        alertOverlay.classList.add("dev-hidden");
+        alertDismissTimer = null;
+    }, ALERT_AUTO_DISMISS_MS);
 }
 
 // Auto send when enter is pressed
@@ -28,47 +99,80 @@ document.getElementById("chatInput").addEventListener("keydown", (event) => {
     }
 });
 
-// Detect connection state to show appropriate section
-// TODO Have properly phrased and nice-to-the-tongue alert messages
+// Detect connection state to show appropriate section.
+// Must persist across connect() — connect() clears non-persistent listeners.
 client.webSocketController.addEventListener("statusChange", (status) => {
+    if (status.waitingForMinecraft) {
+        startPendingJoinCountdown(status.joinTimeoutSeconds);
+        return;
+    }
+
     if (status.connected) {
+        stopPendingJoinCountdown();
         document.body.classList.add("connected");
-        alertOverlay.classList.add("dev-hidden");
-    } else {
-        document.body.classList.remove("connected");
-        if (status.changingServer) {
-            showAlertOverlay("Changing server...");
-            return;
+        // Disable join credentials so browsers stop treating chat as a password/username field.
+        const username = document.getElementById("username");
+        const password = document.getElementById("password");
+        if (username) {
+            username.disabled = true;
+            username.autocomplete = "off";
         }
-        if (status.code === SvgWebSocket.DisconnectPolicy.OUTDATED || status.reason === "update_required") {
-            showAlertOverlay("Outdated client. Reloading...");
-            return;
+        if (password) {
+            password.disabled = true;
+            password.autocomplete = "off";
         }
+        const chatInput = document.getElementById("chatInput");
+        if (chatInput && chatInput.value === (username?.value || "")) {
+            chatInput.value = "";
+        }
+        return;
+    }
 
-        if (SvgWebSocket.DisconnectPolicy.FATAL.has(status.code) || status.reason === "fatal") {
-            showAlertOverlay("Fatal disconnect. Reconnect disabled.");
-            return;
-        }
+    document.body.classList.remove("connected");
+    hidePlayerIdentity();
+    stopPendingJoinCountdown();
+    const username = document.getElementById("username");
+    const password = document.getElementById("password");
+    if (username) {
+        username.disabled = false;
+        username.autocomplete = "username";
+    }
+    if (password) {
+        password.disabled = false;
+        password.autocomplete = "current-password";
+    }
 
-        if (status.code === SvgWebSocket.DisconnectPolicy.SERVER_SHUTDOWN) {
-            showAlertOverlay("Server shutdown: " + status.reason);
-            return;
-        }
+    if (status.code === SvgWebSocket.DisconnectPolicy.OUTDATED || status.reason === "update_required") {
+        showAlertOverlay(SvgLang.string("alertOutdatedClient"));
+        return;
+    }
 
-        if (status.code === SvgWebSocket.DisconnectPolicy.TIMEOUT) {
-            showAlertOverlay("Timeout disconnect.");
-            return;
-        }
+    if (SvgWebSocket.DisconnectPolicy.FATAL.has(status.code) || status.reason === "fatal") {
+        showAlertOverlay(SvgLang.string("alertFatalDisconnect"));
+        return;
+    }
 
-        if (SvgWebSocket.DisconnectPolicy.NO_RECONNECT.has(status.code)) {
-            showAlertOverlay("Not reconnecting.")
-        }
+    if (status.code === SvgWebSocket.DisconnectPolicy.SERVER_SHUTDOWN) {
+        showAlertOverlay(`${SvgLang.string("alertServerShutdownPrefix")} ${status.reason}`);
+        return;
+    }
+
+    if (status.code === SvgWebSocket.DisconnectPolicy.TIMEOUT
+        || status.reason === "join_wait_expired") {
+        showAlertOverlay(SvgLang.string("alertJoinWaitExpired"));
+        return;
+    }
+
+    if (SvgWebSocket.DisconnectPolicy.NO_RECONNECT.has(status.code)) {
+        showAlertOverlay(SvgLang.string("alertNotReconnecting"));
     }
 }, true);
 
 client.webSocketController.addEventListener("message", (data) => {
     if (data.type === "json" && (data.packetType === "error" || data.fatalAuthError === true)) {
-        showAlertOverlay(`${data.packetType || "Info"}: ${data.msg || "Unparseable, check console for more information."}`);
+        const prefix = data.packetType || "Info";
+        const detail = data.msg || SvgLang.string("alertUnparseable");
+        showAlertOverlay(`${prefix}: ${detail}`);
     }
 }, true);
 
@@ -96,7 +200,7 @@ langBtn.addEventListener("click", (_) => {
             langOptionsContainer.insertAdjacentHTML("beforeend", html);
 
             document.getElementById(`${lang}LangBtn`).addEventListener("click", (_) => {
-                SvgLang.changeLanguage(lang);
+                SvgLang.changeLanguage(lang, true);
 
                 langBtnImg.src = `images/flags-1x1/${lang}.svg`;
                 langOptionsContainer.innerHTML = "";

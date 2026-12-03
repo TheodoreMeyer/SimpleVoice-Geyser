@@ -4,14 +4,15 @@ import {
     getAudioDecompileStats,
     warmupAudioDecompiler
 } from "./audio/AudioByteDecompiler.js";
+import {applyMasterGainOnly, applyUserGain, noteHeard, setRoster} from "./audio/receive-volumes.js";
 import {Logger} from "./utils/logger.js";
 import {
     isBackendTransferStatus,
     isMicFrameFresh,
     isSupportedOpusChunk,
-    MIC_OPUS_ENCODER_CONFIG,
     micFormatFromAck,
-    micFormatsForEncoder
+    micFormatsForEncoder,
+    MIC_OPUS_ENCODER_CONFIG
 } from "./audio/mic-format.mjs";
 
 export class SvgWebSocket {
@@ -29,7 +30,9 @@ export class SvgWebSocket {
     };
     #eventListeners = {
         statusChange: [],
-        message: []
+        message: [],
+        voicePlayers: [],
+        groups: []
     };
 
     /**
@@ -44,7 +47,8 @@ export class SvgWebSocket {
         this.micEncoder = null;
         this.micEncoderGeneration = 0;
         this.micPendingCaptureTimes = [];
-        this.micEncoderRecoveryPending = false;
+        this._rxBinaryQueue = [];
+        this._rxBinaryProcessing = false;
         this.#resetState();
     }
 
@@ -72,15 +76,7 @@ export class SvgWebSocket {
         });
     }
     #runEventListeners(type, ...args) {
-        this.#eventListeners[type].forEach(listener => {
-            try {
-                Promise.resolve(listener.func(...args)).catch(error => {
-                    Logger.debug(`[WebSocket] Event listener failed: ${error?.message || error}`);
-                });
-            } catch (error) {
-                Logger.debug(`[WebSocket] Event listener failed: ${error?.message || error}`);
-            }
-        });
+        this.#eventListeners[type].forEach(listener => listener.func(...args));
     }
     #removeTemporaryEventListeners() {
         for (const type in this.#eventListeners) {
@@ -90,10 +86,13 @@ export class SvgWebSocket {
 
     #resetState() {
         this.#resetMicNegotiation();
+        this._rxBinaryQueue = [];
+        this._rxBinaryProcessing = false;
         this.reconnectAttempts = 0;
         this.manualClose = false;
         this.hasJoined = false;
-        this.changingServer = false;
+        this.waitingForMinecraft = false;
+        this.joinTimeoutSeconds = 60;
         this.fatalAuthError = false;
         this.rxBinaryFrames = 0;
         this.rxBinaryBytes = 0;
@@ -111,7 +110,19 @@ export class SvgWebSocket {
     #createSocket() {
         this.#resetMicNegotiation();
         this.hasJoined = false;
-        this.changingServer = false;
+        if (this.ws) {
+            try {
+                // Keep handler refs so obsolete-socket probes in tests/runtime can still fire;
+                // handlers no-op via this.ws !== socket guards after we swap this.ws.
+                if (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING) {
+                    this.ws.close();
+                }
+            } catch {
+                // ignore
+            }
+            this.ws = null;
+        }
+
         const protocol = location.protocol === "https:" ? "wss:" : "ws:";
         const pageUrl = new URL(window.location.href);
         if (!pageUrl.pathname.endsWith("/")) {
@@ -125,7 +136,8 @@ export class SvgWebSocket {
         const wsUrl = new URL("ws", pageUrl);
         wsUrl.protocol = protocol;
 
-        const socket = this.ws = new WebSocket(wsUrl.href);
+        const socket = new WebSocket(wsUrl.href);
+        this.ws = socket;
         this.ws.binaryType = "arraybuffer";
         this.fatalAuthError = false;
 
@@ -140,13 +152,9 @@ export class SvgWebSocket {
                     serverBuild: window.BUILD_ID || "unknown"
                 }
             }));
-            Logger.log("Connected.");
+            Logger.log("WebSocket open; joining...");
             this.reconnectAttempts = 0;
-
-            this.#runEventListeners("statusChange", {
-                connected: true,
-                username: this.lastCredentials.username
-            });
+            // UI "connected" waits for STATUS "Connected as ..." (pending Minecraft join possible).
         };
 
         this.ws.onmessage = async (event) => {
@@ -162,21 +170,43 @@ export class SvgWebSocket {
                         this.stopReconnection();
                     }
 
+                    const waitingForMinecraft = data.waitingForMinecraft === true
+                        || (packetType === "status" && (
+                            msg.includes("waiting for you to join minecraft")
+                            || msg.includes("waiting for you to finish joining")
+                            || msg.includes("waiting for voice chat")
+                        ));
+                    if (waitingForMinecraft) {
+                        // Keep the socket open; server is holding a pending join until MC/SVC ready.
+                        this.waitingForMinecraft = true;
+                        if (Number.isFinite(data.joinTimeoutSeconds)) {
+                            this.joinTimeoutSeconds = Math.max(1, Math.floor(Number(data.joinTimeoutSeconds)));
+                        }
+                        Logger.log(msg.includes("voice chat")
+                            ? "Waiting for voice chat..."
+                            : "Waiting for Minecraft join...");
+                        this.#runEventListeners("statusChange", {
+                            connected: false,
+                            waitingForMinecraft: true,
+                            joinTimeoutSeconds: this.joinTimeoutSeconds
+                        });
+                    }
+
                     if (packetType === "status" && msg.includes("connected as")) {
-                        this.changingServer = false;
                         this.hasJoined = true;
+                        this.waitingForMinecraft = false;
+                        try {
+                            sessionStorage.removeItem("svgOutdatedReloadOnce");
+                        } catch {
+                            // ignore
+                        }
                         await this.#sendCapabilitiesOnce();
                         if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
                         this.#runEventListeners("statusChange", {
                             connected: true,
-                            username: this.lastCredentials?.username
-                        });
-                    } else if (packetType === "status" && msg.includes("changing server")) {
-                        this.changingServer = true;
-                        this.#runEventListeners("statusChange", {
-                            connected: false,
-                            changingServer: true,
-                            username: this.lastCredentials?.username
+                            waitingForMinecraft: false,
+                            username: data.username || this.lastCredentials?.username,
+                            uuid: data.uuid || null
                         });
                     }
 
@@ -193,11 +223,34 @@ export class SvgWebSocket {
                         if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
                     }
 
+                    if (packetType === "voice_players") {
+                        setRoster(data.players);
+                        this.#runEventListeners("voicePlayers", data.players);
+                    }
+
+                    if (packetType === "groups") {
+                        this.#runEventListeners("groups", {
+                            groups: data.groups || [],
+                            current: data.current ?? null,
+                            members: data.members || [],
+                            currentType: data.currentType ?? null,
+                            currentHasPassword: !!data.currentHasPassword
+                        });
+                    }
+
+                    if (packetType === "chat") {
+                        const chatMsg = String(data.message || "");
+                        const chatHtml = data.html != null ? String(data.html) : null;
+                        if (chatMsg || chatHtml) {
+                            Logger.log(chatMsg || "", chatHtml);
+                        }
+                    }
+
                     if (packetType === "error") {
                         const isFatalError = msg.includes("bedrock player to join") ||
                             msg.includes("use /svg pswd") ||
                             msg.includes("access denied:") ||
-                            msg.includes("timeout") ||
+                            msg.includes("did not join the minecraft server in time") ||
                             msg.includes("left the game.");
 
                         if (isFatalError) {
@@ -233,7 +286,7 @@ export class SvgWebSocket {
                     })
                 }
             } else {
-                await this.#handleIncomingBinaryFrame(event.data);
+                this.#enqueueBinaryFrame(event.data);
             }
         };
 
@@ -248,17 +301,34 @@ export class SvgWebSocket {
             this.audioController.resetAudioState();
             this.micFormatAcknowledged = false;
             this.#destroyMicEncoder();
+            this.waitingForMinecraft = false;
             this.#runEventListeners("statusChange", {
                 connected: false,
+                waitingForMinecraft: false,
                 code: code,
                 reason: reason
             });
 
             if (code === SvgWebSocket.DisconnectPolicy.OUTDATED || reason === "update_required") {
                 this.stopReconnection();
-                Logger.log("Outdated client. Reloading...");
-                alert("Update required. Reloading page.");
-                location.reload();
+                const reloadKey = "svgOutdatedReloadOnce";
+                if (!sessionStorage.getItem(reloadKey)) {
+                    sessionStorage.setItem(reloadKey, "1");
+                    Logger.log("Outdated client. Cache-bust reload once...");
+                    // Bust caches via a temporary query param; the page strips it
+                    // from the address bar on load (see index.html / v2.js).
+                    const url = new URL(location.href);
+                    url.searchParams.set("_svg", String(Date.now()));
+                    location.replace(url.toString());
+                    return;
+                }
+                sessionStorage.removeItem(reloadKey);
+                Logger.log("Outdated client after reload — server web assets are stale.");
+                alert(
+                    "Update required: the website build does not match the plugin.\n\n" +
+                    "On the server: stop, delete plugins/<SimpleVoice-Geyser>/web/, " +
+                    "install the matching jar, start, then hard-refresh (Ctrl+F5)."
+                );
                 return;
             }
 
@@ -276,8 +346,12 @@ export class SvgWebSocket {
                 return;
             }
 
-            if (code === SvgWebSocket.DisconnectPolicy.TIMEOUT) {
-                Logger.log("Timeout disconnect.");
+            if (code === SvgWebSocket.DisconnectPolicy.TIMEOUT
+                || reason === "join_wait_expired") {
+                this.fatalAuthError = true;
+                this.stopReconnection();
+                Logger.log("Join wait expired / timeout disconnect.");
+                return;
             }
 
             if (SvgWebSocket.DisconnectPolicy.NO_RECONNECT.has(code)) {
@@ -303,12 +377,8 @@ export class SvgWebSocket {
         };
 
         this.ws.onerror = () => {
-            if (this.ws !== socket) return;
+            // Do not stop reconnection here — onclose decides reconnect policy.
             Logger.log("WebSocket error occurred.");
-
-            if (this.ws.readyState !== WebSocket.OPEN) {
-                this.stopReconnection();
-            }
         };
     }
 
@@ -317,6 +387,21 @@ export class SvgWebSocket {
             this.ws &&
             this.ws.readyState === WebSocket.OPEN
         );
+    }
+
+    /** True after full voice join (not during pending Minecraft wait). */
+    isJoined() {
+        return !!this.hasJoined;
+    }
+
+    /** True while proxy/backend is waiting for the player to appear in Minecraft. */
+    isWaitingForMinecraft() {
+        return !!this.waitingForMinecraft;
+    }
+
+    /** Join/Cancel button: leave only when joined or actively waiting. */
+    shouldCancelJoinAction() {
+        return this.isJoined() || this.isWaitingForMinecraft();
     }
 
     stopReconnection() {
@@ -348,9 +433,50 @@ export class SvgWebSocket {
     }
 
     sendChat(msg) {
-        if (this.ws && this.ws.readyState === WebSocket.OPEN && !this.changingServer) {
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
             this.ws.send(JSON.stringify({ type: "chat", message: msg }));
         }
+    }
+
+    /**
+     * @param {string} name
+     * @param {string} [password]
+     */
+    joinGroup(name, password) {
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+            return;
+        }
+        const payload = { type: "join_group", name: String(name || "") };
+        if (password) {
+            payload.password = String(password);
+        }
+        this.ws.send(JSON.stringify(payload));
+    }
+
+    leaveGroup() {
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.ws.send(JSON.stringify({ type: "leave_group" }));
+        }
+    }
+
+    /**
+     * @param {string} name
+     * @param {string} [password]
+     * @param {string} [groupType] isolated | normal | open (default isolated)
+     */
+    createGroup(name, password, groupType) {
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+            return;
+        }
+        const payload = {
+            type: "create_group",
+            name: String(name || "").trim(),
+            groupType: String(groupType || "isolated").trim().toLowerCase() || "isolated"
+        };
+        if (password) {
+            payload.password = String(password);
+        }
+        this.ws.send(JSON.stringify(payload));
     }
 
     async #sendCapabilitiesOnce() {
@@ -362,6 +488,7 @@ export class SvgWebSocket {
         let audio = {
             protocols: ["legacy"],
             supportsOpusDecoder: false,
+            supportsSenderUuid: false,
             secureContext: !!window.isSecureContext,
             decoder: {opusWasm: false, webCodecs: false},
             micFormats: ["pcm16le"]
@@ -378,6 +505,8 @@ export class SvgWebSocket {
             audio = {
                 protocols: canUseSvgV2 ? ["legacy", "svg-v2"] : ["legacy"],
                 supportsOpusDecoder: canDecodeOpus,
+                // Browser decoder understands FLAG_HAS_SENDER; Svg-App without this stays on legacy frames.
+                supportsSenderUuid: canUseSvgV2,
                 secureContext: caps.secureContext,
                 decoder: caps.decoder,
                 micFormats: micFormatsForEncoder(runtime.sampleRate, supportsMicOpus)
@@ -454,8 +583,36 @@ export class SvgWebSocket {
         }
     }
 
+    async #applyMicFormatAck(format, socket) {
+        this.audioController.setMicTransmissionEnabled(false);
+        this.micFormatAcknowledged = false;
+        this.selectedMicFormat = micFormatFromAck(format);
+        if (this.selectedMicFormat === "opus" && !this.micEncoder) {
+            const supported = await this.#configureMicEncoder(socket);
+            if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
+            if (!supported) {
+                await this.#renegotiatePcmMic(new Error("Opus encoder could not be initialized"));
+                return;
+            }
+        }
+        this.micPcmRenegotiationPending = false;
+        this.micFormatAcknowledged = true;
+        this.audioController.setMicTransmissionEnabled(true);
+        Logger.log(`[AudioTX] Server selected microphone format: ${this.selectedMicFormat}`);
+    }
+
+    #resetMicNegotiation() {
+        this.#destroyMicEncoder();
+        this.capabilitiesSent = false;
+        this.lastCapabilities = null;
+        this.micFormatAcknowledged = false;
+        this.micPcmRenegotiationPending = false;
+        this.selectedMicFormat = "pcm16le";
+        this.audioController.setMicTransmissionEnabled(false);
+    }
+
     #sendMicFrame({samples, timestamp}) {
-        if (!this.micFormatAcknowledged || this.changingServer || !this.ws || this.ws.readyState !== WebSocket.OPEN
+        if (!this.micFormatAcknowledged || !this.ws || this.ws.readyState !== WebSocket.OPEN
             || !isMicFrameFresh(
                 timestamp,
                 this.audioController.getAudioContextTimeUs(),
@@ -464,14 +621,8 @@ export class SvgWebSocket {
 
         if (this.selectedMicFormat === "opus") {
             if (!this.micEncoder || this.micEncoder.encodeQueueSize >= 2
+                || this.micPendingCaptureTimes.length >= 2
                 || this.ws.bufferedAmount > SvgWebSocket.MAX_OPUS_BUFFERED_BYTES) return;
-            // Let flush establish whether the encoder has finished the queued
-            // inputs before falling back. This preserves delayed output order
-            // while ensuring a silent dropped output cannot throttle forever.
-            if (this.micPendingCaptureTimes.length >= 2) {
-                void this.#recoverStalledMicEncoder(this.micEncoder);
-                return;
-            }
             const data = new AudioData({
                 format: "f32-planar",
                 sampleRate: 48000,
@@ -502,6 +653,18 @@ export class SvgWebSocket {
         this.ws.send(packet);
     }
 
+    #destroyMicEncoder() {
+        this.micEncoderGeneration++;
+        this.micPendingCaptureTimes.length = 0;
+        if (this.micEncoder && this.micEncoder.state !== "closed") {
+            try {
+                this.micEncoder.close();
+            } catch {
+            }
+        }
+        this.micEncoder = null;
+    }
+
     async #renegotiatePcmMic(error) {
         if (this.micPcmRenegotiationPending
             || (!this.micFormatAcknowledged && this.selectedMicFormat !== "opus")) return;
@@ -524,67 +687,35 @@ export class SvgWebSocket {
         socket.send(JSON.stringify(payload));
     }
 
-    async #recoverStalledMicEncoder(encoder) {
-        if (this.micEncoderRecoveryPending || encoder !== this.micEncoder) return;
-        // AudioEncoder.flush() completes after outputs have been delivered.
-        // Browsers implementing WebCodecs provide it; older test doubles and
-        // unsupported implementations remain bounded by the normal queue gate.
-        if (typeof encoder.flush !== "function") return;
-        this.micEncoderRecoveryPending = true;
+    /**
+     * Serialize binary RX so Opus decode/play never overlaps across frames.
+     * @param {ArrayBuffer} arrayBuffer
+     */
+    #enqueueBinaryFrame(arrayBuffer) {
+        this._rxBinaryQueue.push(arrayBuffer);
+        if (this._rxBinaryProcessing) {
+            return;
+        }
+        this._rxBinaryProcessing = true;
+        void this.#drainBinaryQueue();
+    }
+
+    async #drainBinaryQueue() {
         try {
-            await encoder.flush();
-            if (encoder === this.micEncoder && this.micPendingCaptureTimes.length > 0) {
-                await this.#renegotiatePcmMic(new Error("Opus encoder did not produce an output frame"));
+            while (this._rxBinaryQueue.length > 0) {
+                const frame = this._rxBinaryQueue.shift();
+                await this.#handleIncomingBinaryFrame(frame);
             }
-        } catch (error) {
-            if (encoder === this.micEncoder) await this.#renegotiatePcmMic(error);
         } finally {
-            this.micEncoderRecoveryPending = false;
-        }
-    }
-
-    async #applyMicFormatAck(format, socket) {
-        this.audioController.setMicTransmissionEnabled(false);
-        this.micFormatAcknowledged = false;
-        this.selectedMicFormat = micFormatFromAck(format);
-        if (this.selectedMicFormat === "opus" && !this.micEncoder) {
-            const supported = await this.#configureMicEncoder(socket);
-            if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
-            if (!supported) {
-                await this.#renegotiatePcmMic(new Error("Opus encoder could not be initialized"));
-                return;
+            this._rxBinaryProcessing = false;
+            if (this._rxBinaryQueue.length > 0) {
+                this._rxBinaryProcessing = true;
+                void this.#drainBinaryQueue();
             }
         }
-        this.micPcmRenegotiationPending = false;
-        this.micFormatAcknowledged = true;
-        this.audioController.setMicTransmissionEnabled(true);
-        Logger.log(`[AudioTX] Server selected microphone format: ${this.selectedMicFormat}`);
     }
 
-    #destroyMicEncoder() {
-        this.micEncoderGeneration++;
-        this.micEncoderRecoveryPending = false;
-        this.micPendingCaptureTimes.length = 0;
-        if (this.micEncoder && this.micEncoder.state !== "closed") {
-            try {
-                this.micEncoder.close();
-            } catch {
-            }
-        }
-        this.micEncoder = null;
-    }
-
-    #resetMicNegotiation() {
-        this.#destroyMicEncoder();
-        this.capabilitiesSent = false;
-        this.lastCapabilities = null;
-        this.micFormatAcknowledged = false;
-        this.micPcmRenegotiationPending = false;
-        this.selectedMicFormat = "pcm16le";
-        this.audioController.setMicTransmissionEnabled(false);
-    }
-
-     async #handleIncomingBinaryFrame(arrayBuffer) {
+    async #handleIncomingBinaryFrame(arrayBuffer) {
         this.rxBinaryFrames++;
         this.rxBinaryBytes += arrayBuffer.byteLength || 0;
 
@@ -598,6 +729,14 @@ export class SvgWebSocket {
 
             this.rxSvgV2Frames++;
             const packet = v2Result.packet;
+            const senderUuid = v2Result.meta?.senderUuid || null;
+            if (senderUuid) {
+                noteHeard(senderUuid);
+            }
+            packet.senderId = senderUuid || packet.senderId || "other";
+            if (packet?.samples) {
+                applyUserGain(packet.samples, senderUuid);
+            }
             if (packet.channels === 2) {
                 this.rxStereoFrames++;
             } else {
@@ -608,15 +747,20 @@ export class SvgWebSocket {
             return;
         }
 
-         this.rxLegacyFrames++;
+        this.rxLegacyFrames++;
         const packet = this.#decodeLegacyPcm16(arrayBuffer);
+        // Legacy PCM has no sender UUID — master volume only; mix under one "legacy" voice.
+        packet.senderId = "legacy";
+        if (packet?.samples) {
+            applyMasterGainOnly(packet.samples);
+        }
         if (packet.channels === 2) {
             this.rxStereoFrames++;
         } else {
             this.rxMonoFrames++;
         }
         this.audioController.playAudio(packet);
-         this.#maybeLogAudioStats();
+        this.#maybeLogAudioStats();
     }
 
     #maybeLogAudioStats() {

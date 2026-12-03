@@ -1,16 +1,30 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta charset="UTF-8">
     <link rel="icon" href="images/svg-temp.png" type="image/x-icon">
     <meta name="build-id" content="@@GIT_COMMIT@@">
     <title>Simple Voice Chat Web</title>
-
+    <script>
+        /* Apply saved theme before CSS paint to avoid a light/dark flash */
+        (function () {
+            try {
+                var t = localStorage.getItem("svg.ui.theme");
+                if (t !== "light" && t !== "dark") t = "light";
+                document.documentElement.setAttribute("data-theme", t);
+                if (/\bpopout=1\b/.test(location.search) || window.name === "svg-voice-popout") {
+                    document.documentElement.classList.add("svg-popout");
+                }
+            } catch (e) {
+                document.documentElement.setAttribute("data-theme", "light");
+            }
+        })();
+    </script>
     <link rel="stylesheet" href="css/v2.css">
 </head>
 <body class="mcDirtBackground flexContainer">
-<!--    Alert Overlay-->
+<!-- ========== ALERT OVERLAY ========== -->
     <div class="alertOverlay fullWidth dev-hidden" id="alertOverlay">
         <div class="alertOverlayInner flexRowContainer">
 <!--            Message-->
@@ -26,163 +40,327 @@
         </div>
     </div>
     <main class="flexContainer">
-<!--        Main UI-->
+        <div class="mainStage" id="mainStage">
+<!-- ========== MAIN UI SHELL ========== -->
         <div class="mainContainer mcContainerStyle">
-<!--            Join Section-->
+            <div class="uiChromeBar" role="toolbar" aria-label="Display options">
+                <button type="button" class="uiChromeBtn" id="themeToggleBtn" aria-pressed="false" aria-label="Switch to dark mode" title="Dark mode" data-theme="light">
+                    <span class="uiChromeIcon uiChromeIconSun" aria-hidden="true"></span>
+                    <span class="uiChromeIcon uiChromeIconMoon" aria-hidden="true"></span>
+                </button>
+                <button type="button" class="uiChromeBtn" id="popoutBtn" aria-label="Open in pop-out window" title="Pop-out window">
+                    <span class="uiChromeIcon uiChromeIconPopout" aria-hidden="true"></span>
+                </button>
+            </div>
+<!-- ========== JOIN (pre-connect) ========== -->
             <section class="joinSec flexContainer">
-<!--                Join Label-->
-                <h2 class="joinLabel hiddenWhenConnected"><span svg-lang="joinLabel"></span></h2>
-                <div class="flexSpacer hiddenWhenConnected"></div>
-<!--                Join Form-->
+                <div class="joinHero hiddenWhenConnected">
+                    <h1 class="serverNameDisplay" id="serverNameDisplay">Simple Voice Chat</h1>
+                    <p class="serverTaglineDisplay dev-hidden" id="serverTaglineDisplay"></p>
+                    <h2 class="joinLabel"><span svg-lang="joinLabel">Join Simple Voice Chat</span></h2>
+                </div>
+<!-- --- Pending Minecraft join wait --- -->
+                <div class="pendingJoinPanel fullWidth" id="pendingJoinPanel" aria-live="polite">
+                    <div class="pendingJoinSpinner" aria-hidden="true"></div>
+                    <h2 class="pendingJoinTitle" svg-lang="pendingJoinTitle">Join Minecraft to continue</h2>
+                    <p class="pendingJoinHint mcTextStyle1" svg-lang="pendingJoinHint">Open Minecraft and join the server. Voice chat connects automatically when you are online.</p>
+                    <p class="pendingJoinCountdown">
+                        <span svg-lang="pendingJoinSecondsPrefix">Time left:</span>
+                        <strong id="pendingJoinSeconds">60</strong><span svg-lang="pendingJoinSecondsSuffix">s</span>
+                    </p>
+                </div>
+<!-- --- Join credentials + devices --- -->
                 <form class="joinForm flexContainer" data-svg="form">
-                    <div class="usernameContainer flexRowContainer fullWidth flexColumnWhenMobile hiddenWhenConnected">
-<!--                        Username Label-->
-                        <label class="joinFormLabel usernameLabel mcTextStyle1" for="username" svg-lang="usernameInput"></label>
-                        <div class="flexSpacer"></div>
-<!--                        Username Input-->
+                    <div class="joinField fullWidth hiddenWhenConnected">
+                        <label class="joinFormLabel mcTextStyle1" for="username" svg-lang="usernameInput">Username</label>
                         <input class="usernameInput mcTextboxStyle" data-svg="form.username" type="text" id="username" name="username" required autocomplete="username">
                     </div>
 
-                    <div class="passwordContainer flexRowContainer fullWidth flexColumnWhenMobile hiddenWhenConnected">
-<!--                        Password Label-->
-                        <label class="joinFormLabel passwordLabel mcTextStyle1" for="password" svg-lang="passwordInput"></label>
-                        <div class="flexSpacer"></div>
-<!--                        Password Input-->
-                        <input class="passwordInput mcTextboxStyle" data-svg="form.password" type="password" id="password" name="password" required autocomplete="svg-password">
-                    </div>
-
-                    <div class="micContainer flexRowContainer fullWidth flexColumnWhenMobile hiddenWhenConnected">
-<!--                        Microphone Label-->
-                        <label class="joinFormLabel micLabel mcTextStyle1" for="mic" svg-lang="micSelect"></label>
-                        <div class="flexSpacer"></div>
-<!--                        Microphone Select-->
-                        <div class="micSelect mcButtonStyle">
-                            <select class="mcButtonStyleInner mcTextStyle2" id="mic" name="mic" data-svg="audio.mic">
-                                <option disabled selected svg-lang="micLoad"></option>
-                            </select>
+                    <div class="joinField fullWidth hiddenWhenConnected">
+                        <label class="joinFormLabel mcTextStyle1" for="password" svg-lang="passwordInput">Password</label>
+                        <div class="passwordFieldRow">
+                            <input class="passwordInput mcTextboxStyle" data-svg="form.password" type="password" id="password" name="password" required autocomplete="current-password">
+                            <div class="mcButtonStyle passwordRevealBtn">
+                                <button type="button" class="mcButtonStyleInner mcTextStyle2" data-svg="ui.password-reveal-login" svg-lang="passwordShow" aria-pressed="false">Show</button>
+                            </div>
                         </div>
                     </div>
 
-                    <div class="speakerContainer flexRowContainer fullWidth flexColumnWhenMobile hiddenWhenConnected">
-<!--                        Speaker Label-->
-                        <label class="joinFormLabel speakerLabel mcTextStyle1" for="speaker" svg-lang="speakSelect"></label>
-                        <div class="flexSpacer"></div>
-<!--                        Speaker Select-->
-                        <div class="speakerSelect mcButtonStyle">
-                            <select class="mcButtonStyleInner mcTextStyle2" id="speaker" name="speaker" data-svg="audio.speaker">
-                                <option disabled selected svg-lang="speakLoad"></option>
-                            </select>
-                        </div>
+                    <div class="joinField fullWidth hiddenWhenConnected">
+                        <label class="joinFormLabel mcTextStyle1" svg-lang="micSelect">Select Microphone</label>
+                        <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2 joinDeviceBtn" data-svg="ui.join-open-mic" svg-lang="micLoad">Loading Microphones...</button>
+                        <select class="dev-hidden" id="mic" name="mic" data-svg="audio.mic" tabindex="-1" aria-hidden="true">
+                            <option disabled selected svg-lang="micLoad">Loading Microphones...</option>
+                        </select>
+                    </div>
+
+                    <div class="joinField fullWidth hiddenWhenConnected">
+                        <label class="joinFormLabel mcTextStyle1" svg-lang="speakSelect">Select Speaker</label>
+                        <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2 joinDeviceBtn" data-svg="ui.join-open-speaker" svg-lang="speakLoad">Loading Speakers...</button>
+                        <select class="dev-hidden" id="speaker" name="speaker" data-svg="audio.speaker" tabindex="-1" aria-hidden="true">
+                            <option disabled selected svg-lang="speakLoad">Loading Speakers...</option>
+                        </select>
                     </div>
 
                     <div class="joinContainer flexRowContainer fullWidth">
-<!--                        Join Button-->
                         <div class="joinBtnContainer mcButtonStyle flexRowContainer fullWidth">
-                            <button class="mcButtonStyleInner mcTextStyle2" type="submit" data-svg="form.join" svg-lang="joinBtnText"></button>
+                            <button class="mcButtonStyleInner mcTextStyle2" type="submit" data-svg="form.join" svg-lang="joinBtnText">Join</button>
                         </div>
                         <div class="flexSpacer"></div>
-<!--                        Status Label-->
-                        <div class="statusLabel" data-svg="form.status" svg-lang="joinWait"></div>
+                        <div class="statusLabel" data-svg="form.status" svg-lang="joinWait">Waiting to join...</div>
+                        <button type="button" class="playerIdentityChip" id="playerIdentityChip" hidden aria-expanded="false" aria-controls="playerSkinSidebar" title="Toggle full skin">
+                            <img class="playerIdentityHead" id="playerIdentityHead" alt="" width="28" height="28" decoding="async">
+                            <span class="playerIdentityChipText">
+                                <span class="playerIdentityChipPrefix" id="playerIdentityChipPrefix">Connected as</span>
+                                <span class="playerIdentityChipName" id="playerIdentityChipName"></span>
+                            </span>
+                            <span class="playerIdentityChipCaret" aria-hidden="true"></span>
+                        </button>
                     </div>
                 </form>
             </section>
-<!--            Connected Section-->
+<!-- ========== CONNECTED (SVC multi-screen) ========== -->
             <section class="connectedSec flexContainer">
-                <div class="flexDivider"></div>
-                <div class="fullWidth">
-                    <div class="flexRowContainer">
-<!--                        Transmit Mode Label-->
-                        <span class="mcTextStyle1" svg-lang="transmitModeLabel"></span>
-                        <div class="flexDivider"></div>
-                        <div class="flexSpacer"></div>
-<!--                        Transmit Mode Select-->
-                        <div class="mcButtonStyle">
-                            <select class="mcButtonStyleInner mcTextStyle2" aria-label="Transmit mode" data-svg="ptt.mode">
-                                <option value="voice" svg-lang="voiceActivityText"></option>
-                                <option value="ptt" svg-lang="pushToTalkText"></option>
-                            </select>
-                        </div>
-                    </div>
+                <div class="svcScreens fullWidth" data-svg="ui.screens" data-active-screen="hub">
 
-                    <div class="flexDivider"></div>
-<!--                    PTT Container-->
-                    <div class="dev-hidden" data-svg="ptt.card">
-                        <div class="flexContainer fullWidth" data-svg="ptt.binding-controls">
-<!--                            PTT Bind Button-->
-                            <div class="pttBindBtnContainer mcButtonStyle">
-                                <button class="mcButtonStyleInner mcTextStyle2" type="button" data-svg="ptt.bind" svg-lang="bindPttBtnText"></button>
+<!-- --- Screen: hub --- -->
+                    <div class="svcScreen svcScreenActive" data-screen="hub">
+                        <div class="svcPanel">
+                            <h2 class="svcPanelTitle" svg-lang="voiceChatTitle">Voice Chat</h2>
+                            <div class="svcBigBtnRow">
+                                <button type="button" class="svcBigBtn mcButtonStyleInner mcTextStyle2" data-svg="ui.open-settings" svg-lang="settingsBtn">Settings</button>
+                                <button type="button" class="svcBigBtn mcButtonStyleInner mcTextStyle2" data-svg="ui.open-groups" svg-lang="groupsBtn">Groups</button>
                             </div>
-                            <div class="flexDivider"></div>
-                            <div class="flexRowContainer fullWidth flexColumnWhenMobile">
-<!--                                PTT Clear Binding Button-->
-                                <div class="pttClearBtnContainer mcButtonStyle">
-                                    <button class="mcButtonStyleInner mcTextStyle2" type="button" data-svg="ptt.clear" svg-lang="clearPttBtnText"></button>
+                            <div class="svcIconRow">
+                                <div class="svcIconWrap" data-svg="ptt.mic-card">
+                                    <button type="button" class="svcIconBtn unmuted" data-svg="audio.mute" aria-label="Mute">
+                                        <img class="micActivityIndicator svcIconImg" src="images/v2/mic.png" data-svg="audio.indicator" alt="">
+                                        <span class="svcMuteSlash" aria-hidden="true"></span>
+                                    </button>
+                                </div>
+                                <button type="button" class="svcIconBtn unmuted" data-svg="audio.mute-speaker" aria-label="Mute speaker">
+                                    <svg class="svcSpeakerIcon" viewBox="0 0 24 18" width="24" height="18" aria-hidden="true" focusable="false">
+                                        <path fill="currentColor" d="M2 6h3v6H2zm3 0l5-4v14l-5-4z"/>
+                                        <path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" d="M13.5 5.5c1.6 1.2 1.6 5.8 0 7"/>
+                                        <path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" d="M16.5 3.5c2.8 2 2.8 9 0 11"/>
+                                        <path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" d="M19.5 1.75c3.8 2.7 3.8 11.8 0 14.5"/>
+                                    </svg>
+                                    <span class="svcMuteSlash" aria-hidden="true"></span>
+                                </button>
+                                <button type="button" class="svcIconBtn" data-svg="ui.hub-volumes-icon" aria-label="Adjust Volumes" title="Adjust Volumes">
+                                    <span class="svcSlidersIcon" aria-hidden="true"></span>
+                                </button>
+                            </div>
+                            <div class="svcHubPtt flexRowContainer fullWidth flexColumnWhenMobile" data-svg="ptt.controls">
+                                <div class="mcButtonStyle fullWidthWhenMobile">
+                                    <button class="mcButtonStyleInner mcTextStyle2" type="button" data-svg="ptt.button" svg-lang="pushToTalkBtnText"></button>
                                 </div>
                                 <div class="flexDivider"></div>
-                                <div class="flexSpacer"></div>
-                                <label class="pttBackgroundToggleContainer flexRowContainer fullWidthWhenMobile">
-<!--                                    PTT Background Toggle Label-->
-                                    <span svg-lang="allowBackgroundPttText"></span>
-                                    <div class="flexSpacerWhenMobile"></div>
-                                    <div class="flexDivider"></div>
-<!--                                    PTT Background Toggle Checkbox-->
+                                <div class="mcButtonStyle fullWidthWhenMobile">
+                                    <button class="mcButtonStyleInner mcTextStyle2" type="button" data-svg="ptt.fullscreen" svg-lang="fullscreenPttBtnText"></button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flexDivider"></div>
+                        <div class="mcTextviewStyle mcTextStyle1" data-svg="chat.log"></div>
+                        <form class="chatCompose fullWidth flexRowContainer" autocomplete="off" onsubmit="return false;">
+                            <input class="mcTextboxStyle fullWidth" id="chatInput" name="svg-chat-message" data-svg="chat.input" type="text" inputmode="text" placeholder="Type a message..." svg-lang-placeholder="chatInputPlaceholder" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="true" data-form-type="other" data-lpignore="true" data-1p-ignore="true" />
+                            <div class="messageBtnContainer mcButtonStyle">
+                                <button class="mcButtonStyleInner mcTextStyle2" id="chatBtn" data-svg="chat.send" svg-lang="sendBtnText" type="button"></button>
+                            </div>
+                        </form>
+                    </div>
+
+<!-- --- Screen: settings (volume / gain / VAD / PTT / devices) --- -->
+                    <div class="svcScreen" data-screen="settings" aria-hidden="true">
+                        <div class="svcPanel svcSettingsPanel">
+                            <h2 class="svcPanelTitle" svg-lang="voiceChatSettingsTitle">Voice Chat Settings</h2>
+                            <div class="svcSettingsStack fullWidth" data-svg="audio.mic-settings">
+                                <div class="micSettingBlock fullWidth">
+                                    <div class="mcOptionSlider fullWidth">
+                                        <span class="mcOptionSliderLabel" data-svg="audio.master-value" svg-lang="voiceChatVolumeLabel">Voice Chat Volume: 100%</span>
+                                        <input type="range" class="mcOptionSliderInput" min="0" max="400" value="100" data-svg="audio.master-slider" aria-label="Voice chat volume">
+                                    </div>
+                                </div>
+                                <div class="micSettingBlock fullWidth">
+                                    <div class="svcGainRow fullWidth">
+                                        <button type="button" class="svcGainModeBtn mcButtonStyleInner mcTextStyle2" data-svg="audio.gain-mode" aria-pressed="false">Gain: Manual</button>
+                                        <div class="mcOptionSlider svcGainSliderWrap">
+                                            <span class="mcOptionSliderLabel" data-svg="audio.gain-value">Microphone Gain: 0 dB</span>
+                                            <input type="range" class="mcOptionSliderInput" min="0" max="24" step="1" value="0" data-svg="audio.gain-slider" aria-label="Microphone gain">
+                                        </div>
+                                    </div>
+                                    <p class="svcGainWarn mcTextStyle1 dev-hidden" data-svg="audio.gain-warn" svg-lang="micGainWarn" role="status">Exceeding 10 dB amplification may produce audio distortion and other issues!</p>
+                                </div>
+                                <div class="micSettingBlock fullWidth">
+                                    <div class="vad-meter-wrap" data-svg="audio.vad-meter">
+                                        <div class="vad-bar-bg">
+                                            <div class="vad-bar-energy" data-svg="audio.vad-energy"></div>
+                                            <div class="vad-threshold-marker" data-svg="audio.vad-marker"></div>
+                                        </div>
+                                    </div>
+                                    <div class="mcOptionSlider fullWidth">
+                                        <span class="mcOptionSliderLabel" svg-lang="inputSensitivityLabel">Input Sensitivity</span>
+                                        <input type="range" class="mcOptionSliderInput" min="1" max="100" value="50" data-svg="audio.vad-slider" aria-label="Input sensitivity">
+                                    </div>
+                                    <div class="vad-labels mcTextStyle1">
+                                        <span svg-lang="sensitivitySensitiveLabel">Sensitive</span>
+                                        <span svg-lang="sensitivityLessLabel">Less Sensitive</span>
+                                    </div>
+                                </div>
+                                <div class="svcSettingsActivation fullWidth">
+                                    <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2 svcActivationBtn" data-svg="ptt.activation-btn" aria-label="Activation method">Voice Activation</button>
+                                    <select class="dev-hidden" aria-hidden="true" tabindex="-1" data-svg="ptt.mode">
+                                        <option value="voice" svg-lang="voiceActivityText">Voice Activation</option>
+                                        <option value="ptt" svg-lang="pushToTalkText">Push-To-Talk</option>
+                                    </select>
+                                </div>
+                                <div class="dev-hidden svcSettingsPttBlock" data-svg="ptt.card">
+                                    <div class="flexContainer fullWidth" data-svg="ptt.binding-controls">
+                                        <div class="pttBindBtnContainer mcButtonStyle fullWidth">
+                                            <button class="mcButtonStyleInner mcTextStyle2 svcFullBtn" type="button" data-svg="ptt.bind" svg-lang="bindPttBtnText"></button>
+                                        </div>
+                                        <div class="flexRowContainer fullWidth flexColumnWhenMobile">
+                                            <div class="pttClearBtnContainer mcButtonStyle">
+                                                <button class="mcButtonStyleInner mcTextStyle2" type="button" data-svg="ptt.clear" svg-lang="clearPttBtnText"></button>
+                                            </div>
+                                            <div class="flexSpacer"></div>
+                                            <label class="pttBackgroundToggleContainer flexRowContainer fullWidthWhenMobile">
+                                                <span svg-lang="allowBackgroundPttText"></span>
+                                                <div class="flexSpacerWhenMobile"></div>
+                                                <div class="mcCheckboxStyle">
+                                                    <input type="checkbox" data-svg="ptt.allow-background"/>
+                                                    <div class="mcCheckboxStyleInner"></div>
+                                                </div>
+                                            </label>
+                                        </div>
+                                        <span class="textAlignLeft fullWidth mcTextStyle1" data-svg="ptt.binding-label" svg-lang="pttBindingLabel"></span>
+                                    </div>
+                                </div>
+                                <div class="svcSettingsSeparator" aria-hidden="true"></div>
+                                <label class="chatTimestampsToggle flexRowContainer fullWidth">
+                                    <span class="mcTextStyle2 textAlignLeft" svg-lang="showChatTimestampsLabel">Show chat timestamps</span>
+                                    <div class="flexSpacer"></div>
                                     <div class="mcCheckboxStyle">
-                                        <input type="checkbox" data-svg="ptt.allow-background"/>
+                                        <input type="checkbox" data-svg="chat.show-timestamps" checked/>
                                         <div class="mcCheckboxStyleInner"></div>
                                     </div>
                                 </label>
+                                <div class="svcSettingsSeparator" aria-hidden="true"></div>
+                                <div class="svcDeviceBtnRow">
+                                    <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2" data-svg="ui.open-mic" svg-lang="selectMicrophoneBtn">Select Microphone</button>
+                                    <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2" data-svg="ui.open-speaker" svg-lang="selectSpeakerBtn">Select Speaker</button>
+                                </div>
+                                <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2" data-screen-back svg-lang="backBtnText">Back</button>
+                            </div>
+                        </div>
+                    </div>
+
+<!-- --- Screen: groups list --- -->
+                    <div class="svcScreen" data-screen="groups" aria-hidden="true">
+                        <div class="svcPanel">
+                            <h2 class="svcPanelTitle" svg-lang="groupsTitle">Join or Create Group</h2>
+                            <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2 svcCurrentGroupBtn dev-hidden" data-svg="ui.groups-open-current"></button>
+                            <div class="svcListArea svcGroupsList" data-svg="ui.groups-list"></div>
+                            <div class="flexDivider"></div>
+                            <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2" data-svg="ui.open-create-group" svg-lang="createGroupBtn">Create Group</button>
+                            <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2" data-screen-back svg-lang="backBtnText">Back</button>
+                        </div>
+                    </div>
+
+<!-- --- Screen: enter group password --- -->
+                    <div class="svcScreen" data-screen="group-password" aria-hidden="true">
+                        <div class="svcPanel">
+                            <h2 class="svcPanelTitle" svg-lang="enterGroupPasswordTitle">Enter Group Password</h2>
+                            <div class="svcFieldBlock fullWidth">
+                                <label class="mcTextStyle1 textAlignLeft fullWidth" for="groupPassword" svg-lang="groupPasswordLabel">Password</label>
+                                <div class="passwordFieldRow">
+                                    <input class="mcTextboxStyle svcFieldInput" id="groupPassword" type="password" data-svg="ui.groups-password" placeholder="" autocomplete="off" />
+                                    <div class="mcButtonStyle passwordRevealBtn">
+                                        <button type="button" class="mcButtonStyleInner mcTextStyle2" data-svg="ui.password-reveal-group" svg-lang="passwordShow" aria-pressed="false">Show</button>
+                                    </div>
+                                </div>
                             </div>
                             <div class="flexDivider"></div>
-<!--                            PTT Binding Label-->
-                            <span class="textAlignLeft fullWidth" data-svg="ptt.binding-label" svg-lang="pttBindingLabel"></span>
-<!--                            Superseded by pttBindingLabel?-->
-<!--                            <p id="control-label" svg-lang="pttBindingDescription"></p>-->
-                        </div>
-                    </div>
-                </div>
-                <div class="flexDivider"></div>
-<!--                The Button Container Above Chat-->
-                <div class="flexRowContainer fullWidth flexColumnWhenMobile">
-                    <div class="flexSpacer"></div>
-
-                    <div class="micContainer flexRowContainer" data-svg="ptt.mic-card">
-<!--                        <span class="mcTextStyle1" svg-lang="micSLabel"></span>-->
-<!--                        <div class="flexSpacer"></div>-->
-<!--                        Mute Button-->
-                        <div class="mcButtonStyle fullWidthWhenMobile flexRowContainer">
-                            <img class="micActivityIndicator" src="images/v2/mic.png" data-svg="audio.indicator">
-                            <button class="unmuted mcButtonStyleInner mcTextStyle2" data-svg="audio.mute" svg-lang="muteBtnText"></button>
+                            <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2" data-svg="ui.groups-join-submit" svg-lang="joinGroupBtn">Join Group</button>
+                            <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2" data-screen-back svg-lang="backBtnText">Back</button>
                         </div>
                     </div>
 
-                    <div class="flexRowContainer flexColumnWhenMobile fullWidthWhenMobile" data-svg="ptt.controls">
-<!--                        <span class="control-label" svg-lang="pttLabel"></span>-->
-<!--                        PTT Button-->
-                        <div class="mcButtonStyle fullWidthWhenMobile">
-                            <button class="mcButtonStyleInner mcTextStyle2" type="button" data-svg="ptt.button" svg-lang="pushToTalkBtnText"></button>
-                        </div>
-                        <div class="flexDivider"></div>
-<!--                        PTT Fullscreen Button-->
-                        <div class="mcButtonStyle fullWidthWhenMobile">
-                            <button class="mcButtonStyleInner mcTextStyle2" type="button" data-svg="ptt.fullscreen" svg-lang="fullscreenPttBtnText"></button>
+<!-- --- Screen: current group menu --- -->
+                    <div class="svcScreen" data-screen="group-menu" aria-hidden="true">
+                        <div class="svcPanel">
+                            <h2 class="svcPanelTitle" data-svg="ui.group-menu-title">Group</h2>
+                            <div class="svcListArea svcGroupMembersList" data-svg="ui.group-menu-members"></div>
+                            <div class="flexDivider"></div>
+                            <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2" data-svg="ui.groups-leave" svg-lang="leaveGroupBtn">Leave Group</button>
+                            <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2" data-screen-back svg-lang="backBtnText">Back</button>
                         </div>
                     </div>
-                </div>
-                <div class="flexDivider"></div>
-<!--                Chat Log-->
-                <div class="mcTextviewStyle mcTextStyle1" data-svg="chat.log"></div>
-                <div class="fullWidth flexRowContainer">
-<!--                    Redundant text-->
-<!--                    <label class="mcTextStyle1" for="msgInput" svg-lang="msgText"></label>-->
-<!--                    Chat Input-->
-                    <input class="mcTextboxStyle fullWidth" id="chatInput" data-svg="chat.input" type="text" placeholder="Type a message..." svg-lang-placeholder="chatInputPlaceholder" />
-<!--                    Chat Send Button-->
-                    <div class="messageBtnContainer mcButtonStyle">
-                        <button class="mcButtonStyleInner mcTextStyle2" id="chatBtn" data-svg="chat.send" svg-lang="sendBtnText" type="submit"></button>
+
+<!-- --- Screen: create group --- -->
+                    <div class="svcScreen" data-screen="create-group" aria-hidden="true">
+                        <div class="svcPanel">
+                            <h2 class="svcPanelTitle" svg-lang="createGroupTitle">Create Group</h2>
+                            <div class="svcFieldBlock fullWidth">
+                                <label class="mcTextStyle1 textAlignLeft fullWidth" for="createGroupName" svg-lang="createGroupNameLabel">Group Name</label>
+                                <input class="mcTextboxStyle svcFieldInput" id="createGroupName" type="text" data-svg="ui.create-group-name" placeholder="Name" svg-lang-placeholder="createGroupNamePlaceholder" autocomplete="off" maxlength="32" />
+                            </div>
+                            <div class="svcFieldBlock fullWidth">
+                                <label class="mcTextStyle1 textAlignLeft fullWidth" for="createGroupPassword" svg-lang="createGroupPasswordLabel">Password (optional)</label>
+                                <div class="passwordFieldRow">
+                                    <input class="mcTextboxStyle svcFieldInput" id="createGroupPassword" type="password" data-svg="ui.create-group-password" placeholder="Leave empty for no password" svg-lang-placeholder="createGroupPasswordPlaceholder" autocomplete="off" />
+                                    <div class="mcButtonStyle passwordRevealBtn">
+                                        <button type="button" class="mcButtonStyleInner mcTextStyle2" data-svg="ui.password-reveal-create" svg-lang="passwordShow" aria-pressed="false">Show</button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="svcFieldBlock fullWidth">
+                                <label class="mcTextStyle1 textAlignLeft fullWidth" for="createGroupType" svg-lang="createGroupTypeLabel">Group Type</label>
+                                <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2 fullWidth createGroupTypeToggle" id="createGroupType" data-svg="ui.create-group-type" data-value="isolated" aria-label="Group type">Group Type: Isolated</button>
+                                <p class="mcTextStyle1 textAlignLeft fullWidth createGroupTypeHint" data-svg="ui.create-group-type-hint" svg-lang="createGroupTypeHintIsolated">Only group members hear each other. Nearby outsiders cannot hear you, and you cannot hear them.</p>
+                            </div>
+                            <div class="flexDivider"></div>
+                            <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2" data-svg="ui.create-group-submit" svg-lang="createGroupSubmitBtn">Create</button>
+                            <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2" data-screen-back svg-lang="backBtnText">Back</button>
+                        </div>
+                    </div>
+
+<!-- --- Screen: adjust volumes --- -->
+                    <div class="svcScreen" data-screen="volumes" aria-hidden="true">
+                        <div class="svcPanel">
+                            <h2 class="svcPanelTitle" svg-lang="adjustVolumesTitle">Adjust Volumes</h2>
+                            <div class="adjustVolumesPanel fullWidth" data-svg="audio.volumes">
+                                <input class="mcTextboxStyle fullWidth volumeSearchInput" type="search" data-svg="audio.volumes-search" placeholder="Search…" svg-lang-placeholder="volumeSearchPlaceholder" autocomplete="off" />
+                                <div class="volumeList svcListArea fullWidth" data-svg="audio.volumes-list"></div>
+                            </div>
+                            <div class="flexDivider"></div>
+                            <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2" data-screen-back svg-lang="backBtnText">Back</button>
+                        </div>
+                    </div>
+
+<!-- --- Screen: select microphone --- -->
+                    <div class="svcScreen" data-screen="mic" aria-hidden="true">
+                        <div class="svcPanel">
+                            <h2 class="svcPanelTitle" svg-lang="selectMicrophoneTitle">Select Microphone</h2>
+                            <div class="svcListArea" data-svg="audio.mic-list"></div>
+                            <div class="flexDivider"></div>
+                            <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2" data-screen-back svg-lang="backBtnText">Back</button>
+                        </div>
+                    </div>
+
+<!-- --- Screen: select speaker --- -->
+                    <div class="svcScreen" data-screen="speaker" aria-hidden="true">
+                        <div class="svcPanel">
+                            <h2 class="svcPanelTitle" svg-lang="selectSpeakerTitle">Select Speaker</h2>
+                            <div class="svcListArea" data-svg="audio.speaker-list"></div>
+                            <div class="flexDivider"></div>
+                            <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2" data-screen-back svg-lang="backBtnText">Back</button>
+                        </div>
                     </div>
                 </div>
             </section>
-<!--            PTT Fullscreen Section-->
+<!-- ========== PTT FULLSCREEN OVERLAY ========== -->
             <section class="pttFullscreenSec mcDirtBackground" aria-hidden="true" data-svg="ptt.overlay">
 <!--                PTT Overlay Button-->
                 <div class="pttFullscreenBtn mcButtonStyle">
@@ -195,8 +373,28 @@
                 </div>
             </section>
         </div>
+        <aside class="playerSkinSidebar" id="playerSkinSidebar" aria-hidden="true">
+            <div class="playerSkinSidebarInner">
+                <button type="button" class="playerSkinSidebarClose" id="playerSkinSidebarClose" aria-label="Collapse skin panel" title="Collapse">
+                    <span aria-hidden="true">×</span>
+                </button>
+                <p class="playerSkinSidebarPrefix" id="playerSkinSidebarPrefix">Connected as:</p>
+                <p class="playerSkinSidebarName mcTextStyle2" id="playerSkinSidebarName"></p>
+                <div class="playerSkinSidebarFigure">
+                    <img class="playerSkinBody" id="playerSkinBody" alt="" decoding="async">
+                </div>
+            </div>
+        </aside>
+        </div>
     </main>
-<!--Footer Links-->
+<!-- ========== CONTRIBUTORS SHOWCASE (client.web.show-contributors) ========== -->
+    <aside id="contributorsShowcase" class="contributorsShowcase hiddenWhenConnected dev-hidden" aria-hidden="true">
+        <p class="contributorsHeader mcTextStyle1" svg-lang="contributorsThanks">Made possible by these contributors</p>
+        <div class="contributorsTrackWrap">
+            <div class="contributorsTrack" id="contributorsTrack"></div>
+        </div>
+    </aside>
+<!-- ========== FOOTER ========== -->
     <footer class="flexRowContainer">
 <!--        GitHub-->
             <a class="footerLink flexRowContainer" href="https://github.com/TheodoreMeyer/SimpleVoice-Geyser" target="_blank" rel="noopener noreferrer">
@@ -237,6 +435,14 @@
     <script>
         window.PROJECT_VERSION = "@@PROJECT_VERSION@@";
         window.BUILD_ID = "@@GIT_COMMIT@@";
+        // Temporary ?_svg=… cache-bust from outdated-client reload — hide from the address bar
+        try {
+            var __svgUrl = new URL(window.location.href);
+            if (__svgUrl.searchParams.has("_svg")) {
+                __svgUrl.searchParams.delete("_svg");
+                history.replaceState(null, "", __svgUrl.pathname + __svgUrl.search + __svgUrl.hash);
+            }
+        } catch (e) { /* ignore */ }
     </script>
     <script type="module" src="js/v2.js"></script>
 </body>
