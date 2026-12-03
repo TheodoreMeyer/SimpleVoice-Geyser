@@ -2,13 +2,12 @@ import {Logger} from "../utils/logger.js";
 
 const MAGIC_0 = 0x53; // 'S'
 const MAGIC_1 = 0x56; // 'V'
-const VERSION_2 = 2;
+const FRAME_VERSION = 2;
 const HEADER_SIZE = 20;
 /** Optional talker UUID on server→browser frames (Adjust Volumes / per-sender decode). */
 const SENDER_UUID_SIZE = 16;
 const FLAG_HAS_SENDER = 0x08;
 const CODEC_OPUS = 1;
-const CODEC_PCM16_LE = 2;
 const DECODER_IDLE_MS = 10_000;
 
 /** @type {typeof import("opus-decoder").OpusDecoder|null} */
@@ -20,9 +19,9 @@ let decompilerInitPromise = null;
 /** @type {Map<string, { decoder: object, lastUsed: number }>} */
 const decodersBySender = new Map();
 
-let rxSvgV2Frames = 0;
-let rxSvgV2Malformed = 0;
-let rxSvgV2DecodeErrors = 0;
+let rxOpusFrames = 0;
+let rxMalformedFrames = 0;
+let rxDecodeErrors = 0;
 
 const webCodecsSupported = false;
 const webCodecsProbeError = "disabled_by_policy_wasm_only";
@@ -68,8 +67,6 @@ export async function getAudioCapabilities() {
     await warmupAudioDecompiler();
     return {
         secureContext: !!window.isSecureContext,
-        supportsLegacy: true,
-        supportsSvgV2: wasmReady,
         supportsOpusDecoder: wasmReady,
         decoder: {
             opusWasm: wasmReady,
@@ -82,33 +79,33 @@ export async function getAudioCapabilities() {
 
 export function getAudioDecompileStats() {
     return {
-        frames: rxSvgV2Frames,
-        malformed: rxSvgV2Malformed,
-        decodeErrors: rxSvgV2DecodeErrors,
+        frames: rxOpusFrames,
+        malformed: rxMalformedFrames,
+        decodeErrors: rxDecodeErrors,
         decoderCount: decodersBySender.size
     };
 }
 
-export async function decodeSvgV2Frame(arrayBuffer) {
+export async function decodeOpusFrame(arrayBuffer) {
     const frame = parseFrame(arrayBuffer);
     if (!frame) {
         return null;
     }
     if (frame.malformed) {
-        rxSvgV2Malformed++;
+        rxMalformedFrames++;
         return {
-            format: "svg-v2",
+            format: "framed Opus",
             malformed: true,
             reason: frame.reason
         };
     }
 
-    rxSvgV2Frames++;
+    rxOpusFrames++;
 
     try {
         if (!frame.payload || frame.payload.length === 0) {
             return {
-                format: "svg-v2",
+                format: "framed Opus",
                 packet: { samples: new Float32Array(0), channels: 2, senderId: frame.senderUuid || "other" },
                 meta: frame
             };
@@ -122,25 +119,16 @@ export async function decodeSvgV2Frame(arrayBuffer) {
             const packet = applySpatial(decoded, frame.pan, frame.gain);
             packet.senderId = frame.senderUuid || "other";
             return {
-                format: "svg-v2",
-                packet,
-                meta: frame
-            };
-        }
-        if (frame.codec === CODEC_PCM16_LE) {
-            const packet = decodePcm16Payload(frame.payload, frame.channels, frame.pan, frame.gain);
-            packet.senderId = frame.senderUuid || "other";
-            return {
-                format: "svg-v2",
+                format: "framed Opus",
                 packet,
                 meta: frame
             };
         }
         throw new Error(`Unsupported codec id ${frame.codec}`);
     } catch (err) {
-        rxSvgV2DecodeErrors++;
+        rxDecodeErrors++;
         return {
-            format: "svg-v2",
+            format: "framed Opus",
             malformed: true,
             reason: err?.message || String(err)
         };
@@ -155,7 +143,7 @@ function parseFrame(arrayBuffer) {
 
     const looksLikeV2 = view.getUint8(0) === MAGIC_0
         && view.getUint8(1) === MAGIC_1
-        && view.getUint8(2) === VERSION_2;
+        && view.getUint8(2) === FRAME_VERSION;
     if (!looksLikeV2) {
         return null;
     }
@@ -293,31 +281,4 @@ function applySpatial(channelData, pan, gain) {
         out[i * 2 + 1] = mono * rightPanGain * overallGain;
     }
     return { samples: out, channels: 2 };
-}
-
-function decodePcm16Payload(payload, channels, pan, gain) {
-    const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
-    const sampleCount = Math.floor(view.byteLength / 2);
-    const samples = new Float32Array(sampleCount);
-    for (let i = 0; i < sampleCount; i++) {
-        samples[i] = view.getInt16(i * 2, true) / 32768;
-    }
-
-    if (channels === 2) {
-        const frameCount = Math.floor(samples.length / 2);
-        const out = new Float32Array(frameCount * 2);
-        const overallGain = Math.max(0, Math.min(1, gain));
-        const theta = (Math.max(-1, Math.min(1, pan)) + 1) * (Math.PI / 4);
-        const leftPanGain = Math.cos(theta);
-        const rightPanGain = Math.sin(theta);
-        for (let i = 0; i < frameCount; i++) {
-            const mono = (samples[i * 2] + samples[i * 2 + 1]) * 0.5;
-            out[i * 2] = mono * leftPanGain * overallGain;
-            out[i * 2 + 1] = mono * rightPanGain * overallGain;
-        }
-        return { samples: out, channels: 2 };
-    }
-
-    const monoChannels = [samples];
-    return applySpatial(monoChannels, pan, gain);
 }

@@ -8,8 +8,6 @@ import {
     isBackendTransferStatus,
     isMicFrameFresh,
     isSupportedOpusChunk,
-    micFormatFromAck,
-    micFormatsForEncoder,
     MIC_OPUS_ENCODER_CONFIG
 } from "../../../web/js/audio/mic-format.mjs";
 
@@ -79,10 +77,10 @@ async function opusFixture(t) {
         const socket = Socket.latest;
         socket.readyState = Socket.OPEN;
         socket.onopen();
-        client.lastCapabilities = {type: "capabilities", audio: {micFormats: ["opus", "pcm16le"]}};
+        client.lastCapabilities = {type: "capabilities", serverVersion: "0.2.0", serverBuild: "build", audio: {opusMic: true}};
         return socket;
     };
-    const ack = format => Socket.latest.onmessage({data: JSON.stringify({type: "capabilities_ack", selectedMicFormat: format})});
+    const ack = () => Socket.latest.onmessage({data: JSON.stringify({type: "capabilities_ack"})});
     open();
     await ack("opus");
     return {
@@ -115,15 +113,13 @@ async function opusFixture(t) {
     };
 }
 
-test("automatic reconnect renegotiates PCM and Opus before resuming microphone packets", async t => {
-    for (const format of ["pcm16le", "opus"]) {
-        await t.test(format, async t => {
+test("automatic reconnect waits for capabilities acknowledgement before resuming Opus packets", async t => {
             const f = await opusFixture(t);
             let statuses = 0;
             f.client.addEventListener("statusChange", () => statuses++);
             const connected = {type: "status", message: "Connected as test-player"};
             await f.message(connected);
-            await f.ack(format);
+            await f.ack();
             f.frame(1000000);
             assert.equal(f.packets().length, 1);
             f.reconnect();
@@ -138,13 +134,11 @@ test("automatic reconnect renegotiates PCM and Opus before resuming microphone p
             assert.equal(f.enabled(), false);
             f.frame(2020000);
             assert.equal(f.packets().length, 0);
-            await f.ack(format);
+            await f.ack();
             f.frame(2040000);
             assert.equal(f.packets().length, 1);
             assert.ok(statuses >= 4);
             assert.equal(JSON.parse(f.socket.sent[0]).username, "test-player");
-        });
-    }
 });
 
 test("obsolete capability probes and acknowledgements cannot alter a replacement encoder", async t => {
@@ -252,9 +246,9 @@ test("Opus pending capture metadata is bounded even after the encoder queue drai
     assert.equal(f.packets().length, 3);
 });
 
-test("Opus metadata belongs to its encoder across transfer, reconnect, and fallback", async t => {
+test("Opus metadata belongs to its encoder across transfer, reconnect, and close", async t => {
     const f = await opusFixture(t);
-    for (const transition of ["transfer", "reconnect", "fallback", "close"]) {
+    for (const transition of ["transfer", "reconnect", "close"]) {
         f.frame(1000000, false);
         const old = f.client.micEncoder;
         if (transition === "transfer") {
@@ -267,12 +261,8 @@ test("Opus metadata belongs to its encoder across transfer, reconnect, and fallb
             f.client.disconnect();
             closing.onclose({code: 1000, reason: "test shutdown"});
             f.open();
-        } else {
-            old.error(new Error("runtime encoder error"));
-            await f.ack("pcm16le");
-            assert.equal(f.enabled(), true);
         }
-        await f.ack("opus");
+        await f.ack();
         const current = f.client.micEncoder;
         assert.notEqual(current, old);
         old.emit();
@@ -285,15 +275,16 @@ test("Opus metadata belongs to its encoder across transfer, reconnect, and fallb
     }
 });
 
-test("unmatched Opus output requests acknowledged PCM fallback", async t => {
+test("unmatched Opus output disables microphone transmission without fallback", async t => {
     const f = await opusFixture(t);
     f.client.micEncoder.output({timestamp: 0, duration: 20000, byteLength: 80, copyTo: target => target.fill(0)});
     assert.equal(f.enabled(), false);
     assert.equal(f.client.micEncoder, null);
-    assert.deepEqual(f.client.lastCapabilities.audio.micFormats, ["pcm16le"]);
-    await f.ack("pcm16le");
+    const reports = f.socket.sent.filter(value => typeof value === "string")
+        .map(value => JSON.parse(value)).filter(value => value.type === "capabilities");
+    assert.equal(reports.length, 0);
     f.frame(1000000);
-    assert.equal(f.packets().at(-1).byteLength, 1920);
+    assert.equal(f.packets().length, 0);
 });
 
 function captureFixture(t) {
@@ -495,13 +486,11 @@ test("worklet emits only exact 960-sample 20 ms frames", async () => {
     assert.ok(posted.every(value => value.speech));
 });
 
-test("mic format negotiation defaults old acknowledgements and unsupported encoders to PCM", () => {
-    assert.equal(micFormatFromAck(undefined), "pcm16le");
-    assert.equal(micFormatFromAck("unexpected"), "pcm16le");
-    assert.equal(micFormatFromAck("opus"), "opus");
-    assert.deepEqual(micFormatsForEncoder(48000, true), ["opus", "pcm16le"]);
-    assert.deepEqual(micFormatsForEncoder(44100, true), ["pcm16le"]);
-    assert.deepEqual(micFormatsForEncoder(48000, false), ["pcm16le"]);
+test("microphone encoder configuration supports only Opus", () => {
+    assert.equal(MIC_OPUS_ENCODER_CONFIG.codec, "opus");
+    assert.equal(MIC_OPUS_ENCODER_CONFIG.sampleRate, 48000);
+    assert.equal(MIC_OPUS_ENCODER_CONFIG.numberOfChannels, 1);
+    assert.equal(MIC_OPUS_ENCODER_CONFIG.opus.frameDuration, 20000);
 });
 
 test("stale capture frames are dropped by the age bound", () => {
@@ -577,7 +566,7 @@ test("transfer status pauses TX and Opus is configured for raw 20 ms packets", (
     assert.equal(MIC_OPUS_ENCODER_CONFIG.numberOfChannels, 1);
 });
 
-test("mic TX waits for ack, treats old ack as PCM, and renegotiates when Opus cannot initialize", async () => {
+test("mic TX waits for capabilities acknowledgement and never falls back from Opus", async () => {
     const originalGlobals = {
         WebSocket: globalThis.WebSocket,
         window: globalThis.window,
@@ -600,15 +589,12 @@ test("mic TX waits for ack, treats old ack as PCM, and renegotiates when Opus ca
     }
     let txEnabled = false;
     globalThis.WebSocket = FakeWebSocket;
-    globalThis.window = {href: "http://localhost/", location: {href: "http://localhost/"}, isSecureContext: false};
-    globalThis.location = {protocol: "http:"};
-    delete globalThis.AudioEncoder;
-    delete globalThis.AudioData;
+    globalThis.window = {href: "https://localhost/", location: {href: "https://localhost/"}, isSecureContext: true};
+    globalThis.location = {protocol: "https:"};
 
     try {
-        const {SvgWebSocket} = await import("../../../web/js/websocket.js");
         const controller = {
-            setMicTransmissionEnabled: (enabled) => { txEnabled = enabled; },
+            setMicTransmissionEnabled: enabled => { txEnabled = enabled; },
             getAudioRuntime: () => ({sampleRate: 48000, workletSupported: true}),
             getAudioContextTimeUs: () => 0,
             resetAudioState() {}
@@ -618,21 +604,12 @@ test("mic TX waits for ack, treats old ack as PCM, and renegotiates when Opus ca
         const socket = FakeWebSocket.latest;
         socket.readyState = FakeWebSocket.OPEN;
         socket.onopen();
-        client.lastCapabilities = {type: "capabilities", audio: {protocols: ["legacy"], micFormats: ["opus"]}};
-
+        client.lastCapabilities = {
+            type: "capabilities", serverVersion: "0.2.0", serverBuild: "build",
+            audio: {opusMic: true, supportsOpusDecoder: true, secureContext: true, supportsSenderUuid: true}
+        };
         await socket.onmessage({data: JSON.stringify({type: "capabilities_ack"})});
-        assert.equal(client.selectedMicFormat, "pcm16le");
-        assert.equal(txEnabled, true);
-
-        await socket.onmessage({data: JSON.stringify({type: "status", message: "Changing server"})});
-        assert.equal(txEnabled, false);
-        await socket.onmessage({data: JSON.stringify({type: "capabilities_ack", selectedMicFormat: "opus"})});
-        assert.equal(txEnabled, false);
-        assert.deepEqual(client.lastCapabilities.audio.micFormats, ["pcm16le"]);
-
-        await socket.onmessage({data: JSON.stringify({type: "capabilities_ack", selectedMicFormat: "pcm16le"})});
-        assert.equal(client.selectedMicFormat, "pcm16le");
-        assert.equal(txEnabled, true);
+        assert.equal(txEnabled, false, "Opus is required when no Opus encoder exists");
 
         class FakeAudioEncoder {
             static instances = [];
@@ -648,26 +625,13 @@ test("mic TX waits for ack, treats old ack as PCM, and renegotiates when Opus ca
         }
         globalThis.AudioEncoder = FakeAudioEncoder;
         globalThis.AudioData = class {};
-        await socket.onmessage({data: JSON.stringify({type: "status", message: "Changing server"})});
-        await socket.onmessage({data: JSON.stringify({type: "capabilities_ack", selectedMicFormat: "opus"})});
+        await socket.onmessage({data: JSON.stringify({type: "capabilities_ack"})});
         assert.equal(txEnabled, true);
         assert.equal(FakeAudioEncoder.instances.at(-1).config.opus.frameDuration, 20000);
+        const textReportsBeforeFailure = socket.sent.filter(value => typeof value === "string").length;
         FakeAudioEncoder.instances.at(-1).error(new Error("encoder runtime failure"));
         assert.equal(txEnabled, false);
-        assert.deepEqual(client.lastCapabilities.audio.micFormats, ["pcm16le"]);
-
-        await socket.onmessage({data: JSON.stringify({type: "capabilities_ack", selectedMicFormat: "pcm16le"})});
-        assert.equal(client.selectedMicFormat, "pcm16le");
-        assert.equal(txEnabled, true);
-
-        await socket.onmessage({data: JSON.stringify({type: "status", message: "Changing server"})});
-        await socket.onmessage({data: JSON.stringify({type: "capabilities_ack", selectedMicFormat: "opus"})});
-        assert.equal(txEnabled, true);
-        FakeAudioEncoder.instances.at(-1).output({byteLength: 1276, duration: 20000, timestamp: 0});
-        assert.equal(txEnabled, false);
-        assert.deepEqual(client.lastCapabilities.audio.micFormats, ["pcm16le"]);
-        await socket.onmessage({data: JSON.stringify({type: "capabilities_ack", selectedMicFormat: "pcm16le"})});
-        assert.equal(txEnabled, true);
+        assert.equal(socket.sent.filter(value => typeof value === "string").length, textReportsBeforeFailure);
     } finally {
         for (const [key, value] of Object.entries(originalGlobals)) {
             if (value === undefined) delete globalThis[key];

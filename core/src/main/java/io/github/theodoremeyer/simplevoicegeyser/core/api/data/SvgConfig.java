@@ -166,18 +166,6 @@ public final class SvgConfig {
     public final ConfigKey<Integer> AUTH_LOCK_DURATION =
             new ConfigKey <>(this, "server.security.auth-lock-duration", 8);
 
-    /** Wire protocol for server→client audio ({@code svg-v2} or legacy). */
-    public final ConfigKey<String> AUDIO_TRANSPORT_MODE =
-            new ConfigKey <>(this, "server.audio.transport-mode", "svg-v2");
-
-    /** Allow negotiation to fall back to legacy audio when svg-v2 is unavailable. */
-    public final ConfigKey<Boolean> AUDIO_ALLOW_LEGACY_FALLBACK =
-            new ConfigKey <>(this, "server.audio.allow-legacy-fallback", true);
-
-    /** Disabling PCM excludes clients without Opus microphone encoding. */
-    public final ConfigKey<Boolean> AUDIO_MIC_ALLOW_LEGACY =
-            new ConfigKey<>(this, "server.audio.mic.allowLegacy", true);
-
     /** Whether proxy token authentication is enabled for backends sitting behind a proxy. */
     public final ConfigKey<Boolean> PROXY_ENABLED =
             new ConfigKey <>(this, "proxy.enabled", false);
@@ -249,9 +237,6 @@ public final class SvgConfig {
             AUTH_FAILURE_DURATION,
             AUTH_LOCK_DURATION,
             MAX_AUTH_FAILURES,
-            AUDIO_TRANSPORT_MODE,
-            AUDIO_ALLOW_LEGACY_FALLBACK,
-            AUDIO_MIC_ALLOW_LEGACY,
             PROXY_ENABLED,
             PROXY_CONTROL_URL,
             PROXY_SHARED_SECRET,

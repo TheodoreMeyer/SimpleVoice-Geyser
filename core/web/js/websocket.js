@@ -1,17 +1,15 @@
 import {
-    decodeSvgV2Frame,
+    decodeOpusFrame,
     getAudioCapabilities,
     getAudioDecompileStats,
     warmupAudioDecompiler
 } from "./audio/AudioByteDecompiler.js";
-import {applyMasterGainOnly, applyUserGain, noteHeard, setRoster} from "./audio/receive-volumes.js";
+import {applyUserGain, noteHeard, setRoster} from "./audio/receive-volumes.js";
 import {Logger} from "./utils/logger.js";
 import {
     isBackendTransferStatus,
     isMicFrameFresh,
     isSupportedOpusChunk,
-    micFormatFromAck,
-    micFormatsForEncoder,
     MIC_OPUS_ENCODER_CONFIG
 } from "./audio/mic-format.mjs";
 
@@ -19,7 +17,6 @@ export class SvgWebSocket {
 
     static MAX_RECONNECT_ATTEMPTS = 5;
     static MAX_MIC_FRAME_AGE_MS = 150;
-    static MAX_PCM_BUFFERED_BYTES = 1920;
     static MAX_OPUS_BUFFERED_BYTES = 640;
     static DisconnectPolicy = {
         FATAL: new Set([4003, 4004, 4005]),
@@ -99,9 +96,8 @@ export class SvgWebSocket {
         this.rxStereoFrames = 0;
         this.rxMonoFrames = 0;
         this.rxMalformedFrames = 0;
-        this.rxSvgV2Frames = 0;
-        this.rxLegacyFrames = 0;
-        this.rxDecoderFallbacks = 0;
+        this.rxOpusFrames = 0;
+        this.capabilityProbeFailures = 0;
         this.reOpen = true;
 
         this.#removeTemporaryEventListeners();
@@ -212,14 +208,12 @@ export class SvgWebSocket {
 
                     if (packetType === "status" && isBackendTransferStatus(msg)) {
                         this.micFormatAcknowledged = false;
-                        this.micPcmRenegotiationPending = false;
                         this.audioController.setMicTransmissionEnabled(false);
                         this.#destroyMicEncoder();
                     }
 
                     if (packetType === "capabilities_ack") {
-                        Logger.log(`[AudioRX] Server selected transport mode: ${data.selectedMode || "legacy"}`);
-                        await this.#applyMicFormatAck(data.selectedMicFormat, socket);
+                        await this.#applyMicFormatAck(socket);
                         if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
                     }
 
@@ -486,45 +480,46 @@ export class SvgWebSocket {
         this.capabilitiesSent = true;
         const socket = this.ws;
         let audio = {
-            protocols: ["legacy"],
             supportsOpusDecoder: false,
             supportsSenderUuid: false,
             secureContext: !!window.isSecureContext,
             decoder: {opusWasm: false, webCodecs: false},
-            micFormats: ["pcm16le"]
+            opusMic: false
         };
 
         try {
             const caps = await getAudioCapabilities();
             if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
             const runtime = this.audioController.getAudioRuntime();
-            const canUseSvgV2 = caps.supportsSvgV2 && runtime.workletSupported;
             const canDecodeOpus = caps.supportsOpusDecoder && runtime.workletSupported;
             const supportsMicOpus = await this.#configureMicEncoder(socket);
             if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
             audio = {
-                protocols: canUseSvgV2 ? ["legacy", "svg-v2"] : ["legacy"],
                 supportsOpusDecoder: canDecodeOpus,
-                // Browser decoder understands FLAG_HAS_SENDER; Svg-App without this stays on legacy frames.
-                supportsSenderUuid: canUseSvgV2,
+                supportsSenderUuid: true,
                 secureContext: caps.secureContext,
                 decoder: caps.decoder,
-                micFormats: micFormatsForEncoder(runtime.sampleRate, supportsMicOpus)
+                opusMic: supportsMicOpus
             };
 
             Logger.log(
                 `[AudioRX] Client capabilities sent: ` +
-                `svg-v2=${canUseSvgV2} opusDecoder=${canDecodeOpus} secure=${caps.secureContext}`
+                `opusMic=${supportsMicOpus} opusDecoder=${canDecodeOpus} secure=${caps.secureContext}`
             );
         } catch (err) {
             if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
-            this.rxDecoderFallbacks++;
+            this.capabilityProbeFailures++;
             this.#destroyMicEncoder();
-            Logger.log(`[AudioRX] Capability probe failed; sending PCM/legacy capabilities: ${err?.message || err}`);
+            Logger.log(`[AudioRX] Capability probe failed: ${err?.message || err}`);
         }
 
         if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
-        this.lastCapabilities = {type: "capabilities", audio};
+        this.lastCapabilities = {
+            type: "capabilities",
+            serverVersion: window.PROJECT_VERSION || "unknown",
+            serverBuild: window.BUILD_ID || "unknown",
+            audio
+        };
         socket.send(JSON.stringify(this.lastCapabilities));
     }
 
@@ -546,16 +541,15 @@ export class SvgWebSocket {
             this.micEncoder = new AudioEncoder({
                 output: (chunk) => {
                     if (generation !== this.micEncoderGeneration
-                        || !this.micFormatAcknowledged
-                        || this.selectedMicFormat !== "opus") return;
+                        || !this.micFormatAcknowledged) return;
                     if (!isSupportedOpusChunk(chunk)) {
-                        void this.#renegotiatePcmMic(new Error("Opus encoder returned an unsupported packet"));
+                        this.#disableMic(new Error("Opus encoder returned an unsupported packet"));
                         return;
                     }
                     // Chromium's Opus clock omits skipped input; retain the original capture clock.
                     const captureTimestamp = captureTimes.shift();
                     if (captureTimestamp === undefined) {
-                        void this.#renegotiatePcmMic(new Error("Opus encoder returned an unmatched packet"));
+                        this.#disableMic(new Error("Opus encoder returned an unmatched packet"));
                         return;
                     }
                     if (!this.ws || this.ws.readyState !== WebSocket.OPEN
@@ -570,7 +564,7 @@ export class SvgWebSocket {
                     this.ws.send(packet);
                 },
                 error: (error) => {
-                    if (generation === this.micEncoderGeneration) void this.#renegotiatePcmMic(error);
+                    if (generation === this.micEncoderGeneration) this.#disableMic(error);
                 }
             });
             this.micEncoder.configure(support.config || config);
@@ -583,22 +577,20 @@ export class SvgWebSocket {
         }
     }
 
-    async #applyMicFormatAck(format, socket) {
+    async #applyMicFormatAck(socket) {
         this.audioController.setMicTransmissionEnabled(false);
         this.micFormatAcknowledged = false;
-        this.selectedMicFormat = micFormatFromAck(format);
-        if (this.selectedMicFormat === "opus" && !this.micEncoder) {
+        if (!this.micEncoder) {
             const supported = await this.#configureMicEncoder(socket);
             if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
             if (!supported) {
-                await this.#renegotiatePcmMic(new Error("Opus encoder could not be initialized"));
+                this.#disableMic(new Error("Opus encoder could not be initialized"));
                 return;
             }
         }
-        this.micPcmRenegotiationPending = false;
         this.micFormatAcknowledged = true;
         this.audioController.setMicTransmissionEnabled(true);
-        Logger.log(`[AudioTX] Server selected microphone format: ${this.selectedMicFormat}`);
+        Logger.log("[AudioTX] Opus microphone enabled");
     }
 
     #resetMicNegotiation() {
@@ -606,8 +598,6 @@ export class SvgWebSocket {
         this.capabilitiesSent = false;
         this.lastCapabilities = null;
         this.micFormatAcknowledged = false;
-        this.micPcmRenegotiationPending = false;
-        this.selectedMicFormat = "pcm16le";
         this.audioController.setMicTransmissionEnabled(false);
     }
 
@@ -619,38 +609,25 @@ export class SvgWebSocket {
                 SvgWebSocket.MAX_MIC_FRAME_AGE_MS
             )) return;
 
-        if (this.selectedMicFormat === "opus") {
-            if (!this.micEncoder || this.micEncoder.encodeQueueSize >= 2
-                || this.micPendingCaptureTimes.length >= 2
-                || this.ws.bufferedAmount > SvgWebSocket.MAX_OPUS_BUFFERED_BYTES) return;
-            const data = new AudioData({
-                format: "f32-planar",
-                sampleRate: 48000,
-                numberOfFrames: 960,
-                numberOfChannels: 1,
-                timestamp,
-                data: samples
-            });
-            try {
-                this.micPendingCaptureTimes.push(timestamp);
-                this.micEncoder.encode(data);
-            } catch (error) {
-                void this.#renegotiatePcmMic(error);
-            } finally {
-                data.close();
-            }
-            return;
+        if (!this.micEncoder || this.micEncoder.encodeQueueSize >= 2
+            || this.micPendingCaptureTimes.length >= 2
+            || this.ws.bufferedAmount > SvgWebSocket.MAX_OPUS_BUFFERED_BYTES) return;
+        const data = new AudioData({
+            format: "f32-planar",
+            sampleRate: 48000,
+            numberOfFrames: 960,
+            numberOfChannels: 1,
+            timestamp,
+            data: samples
+        });
+        try {
+            this.micPendingCaptureTimes.push(timestamp);
+            this.micEncoder.encode(data);
+        } catch (error) {
+            this.#disableMic(error);
+        } finally {
+            data.close();
         }
-
-        if (this.ws.bufferedAmount > SvgWebSocket.MAX_PCM_BUFFERED_BYTES) return;
-
-        const packet = new ArrayBuffer(1920);
-        const view = new DataView(packet);
-        for (let i = 0; i < 960; i++) {
-            const sample = Math.max(-1, Math.min(1, samples[i]));
-            view.setInt16(i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
-        }
-        this.ws.send(packet);
     }
 
     #destroyMicEncoder() {
@@ -665,26 +642,11 @@ export class SvgWebSocket {
         this.micEncoder = null;
     }
 
-    async #renegotiatePcmMic(error) {
-        if (this.micPcmRenegotiationPending
-            || (!this.micFormatAcknowledged && this.selectedMicFormat !== "opus")) return;
-        this.micPcmRenegotiationPending = true;
+    #disableMic(error) {
         this.micFormatAcknowledged = false;
         this.audioController.setMicTransmissionEnabled(false);
         this.#destroyMicEncoder();
-        Logger.log(`[AudioTX] Opus disabled; requesting PCM format: ${error?.message || error}`);
-
-        const socket = this.ws;
-        if (!this.lastCapabilities || !socket || socket.readyState !== WebSocket.OPEN) {
-            this.micPcmRenegotiationPending = false;
-            return;
-        }
-        const payload = {
-            ...this.lastCapabilities,
-            audio: {...this.lastCapabilities.audio, micFormats: ["pcm16le"]}
-        };
-        this.lastCapabilities = payload;
-        socket.send(JSON.stringify(payload));
+        Logger.log(`[AudioTX] Opus microphone unavailable: ${error?.message || error}`);
     }
 
     /**
@@ -719,17 +681,17 @@ export class SvgWebSocket {
         this.rxBinaryFrames++;
         this.rxBinaryBytes += arrayBuffer.byteLength || 0;
 
-        const v2Result = await decodeSvgV2Frame(arrayBuffer);
-        if (v2Result) {
-            if (v2Result.malformed) {
+        const frameResult = await decodeOpusFrame(arrayBuffer);
+        if (frameResult) {
+            if (frameResult.malformed) {
                 this.rxMalformedFrames++;
-                Logger.debug(`[AudioRX] svg-v2 frame ignored: ${v2Result.reason || "malformed"}`);
+                Logger.debug(`[AudioRX] Opus frame ignored: ${frameResult.reason || "malformed"}`);
                 return;
             }
 
-            this.rxSvgV2Frames++;
-            const packet = v2Result.packet;
-            const senderUuid = v2Result.meta?.senderUuid || null;
+            this.rxOpusFrames++;
+            const packet = frameResult.packet;
+            const senderUuid = frameResult.meta?.senderUuid || null;
             if (senderUuid) {
                 noteHeard(senderUuid);
             }
@@ -747,20 +709,7 @@ export class SvgWebSocket {
             return;
         }
 
-        this.rxLegacyFrames++;
-        const packet = this.#decodeLegacyPcm16(arrayBuffer);
-        // Legacy PCM has no sender UUID — master volume only; mix under one "legacy" voice.
-        packet.senderId = "legacy";
-        if (packet?.samples) {
-            applyMasterGainOnly(packet.samples);
-        }
-        if (packet.channels === 2) {
-            this.rxStereoFrames++;
-        } else {
-            this.rxMonoFrames++;
-        }
-        this.audioController.playAudio(packet);
-        this.#maybeLogAudioStats();
+        this.rxMalformedFrames++;
     }
 
     #maybeLogAudioStats() {
@@ -770,30 +719,10 @@ export class SvgWebSocket {
         const decompile = getAudioDecompileStats();
         Logger.debug(
             `[AudioRX] frames=${this.rxBinaryFrames} bytes=${this.rxBinaryBytes} ` +
-            `legacy=${this.rxLegacyFrames} svgV2=${this.rxSvgV2Frames} ` +
+            `opus=${this.rxOpusFrames} ` +
             `stereo=${this.rxStereoFrames} mono=${this.rxMonoFrames} malformed=${this.rxMalformedFrames} ` +
-            `decodeErrors=${decompile.decodeErrors} fallbackReports=${this.rxDecoderFallbacks}`
+            `decodeErrors=${decompile.decodeErrors} capabilityProbeFailures=${this.capabilityProbeFailures}`
         );
     }
 
-    #decodeLegacyPcm16(arrayBuffer) {
-        const view = new DataView(arrayBuffer);
-        const byteLength = view.byteLength;
-
-        if (byteLength % 2 !== 0) {
-            this.rxMalformedFrames++;
-        }
-        const sampleCount = Math.floor(view.byteLength / 2);
-        if (sampleCount <= 0) {
-            return { samples: new Float32Array(0), channels: 1 };
-        }
-
-        const channels = byteLength % 4 === 0 ? 2 : 1;
-        const out = new Float32Array(sampleCount);
-        for (let i = 0; i < sampleCount; i++) {
-            out[i] = view.getInt16(i * 2, true) / 32768;
-        }
-
-        return { samples: out, channels };
-    }
 }

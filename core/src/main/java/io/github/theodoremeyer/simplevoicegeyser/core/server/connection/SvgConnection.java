@@ -5,11 +5,11 @@ import de.maxhenkel.voicechat.api.VoicechatServerApi;
 import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 import io.github.theodoremeyer.simplevoicegeyser.core.api.sender.SvgPlayer;
-import io.github.theodoremeyer.simplevoicegeyser.core.audio.AudioSessionNegotiation;
 import io.github.theodoremeyer.simplevoicegeyser.core.audio.SvgAudioListener;
 import io.github.theodoremeyer.simplevoicegeyser.core.audio.SvgAudioSender;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth.AuthException;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.compatibility.ClientIdentity;
+import io.github.theodoremeyer.simplevoicegeyser.core.session.SessionNegotiation;
 import org.eclipse.jetty.websocket.api.Session;
 import org.json.JSONObject;
 
@@ -28,7 +28,7 @@ public final class SvgConnection {
     private final SvgPlayer player;
     private SvgAudioSender audioSender;
     private SvgAudioListener audioListener;
-    private final AudioSessionNegotiation audioNegotiation;
+    private volatile SessionNegotiation sessionNegotiation;
     private final ClientIdentity clientIdentity;
     private volatile boolean authenticated;
     private volatile boolean closed;
@@ -37,19 +37,19 @@ public final class SvgConnection {
      * Create a Connection
      * @param session associated Session
      * @param player associated player
-     * @param audioNegotiation negotiation for audio
+     * @param sessionNegotiation negotiation for audio
      * @param clientIdentity the Client's Identity
      */
     SvgConnection(
             Session session,
             SvgPlayer player,
-            AudioSessionNegotiation audioNegotiation,
+            SessionNegotiation sessionNegotiation,
             ClientIdentity clientIdentity
     ) {
         this.player = player;
         this.uuid = player.getUniqueId();
         this.session = session;
-        this.audioNegotiation = audioNegotiation;
+        this.sessionNegotiation = sessionNegotiation;
         this.clientIdentity = clientIdentity;
     }
 
@@ -76,7 +76,7 @@ public final class SvgConnection {
             throw new AuthException("Player has Simple Voice Chat mod installed");
         }
 
-        audioListener = new SvgAudioListener(uuid, session, api, audioNegotiation);
+        audioListener = new SvgAudioListener(uuid, session, api);
         if (!audioListener.registerListener()) {
             audioListener = null;
             throw new AuthException("Failed to register audio listener for: " + uuid);
@@ -259,6 +259,16 @@ public final class SvgConnection {
      */
     public UUID getUuid() {
         return uuid;
+    }
+
+    /** @return immutable session information reported by the connected client */
+    public SessionNegotiation getSessionNegotiation() { return sessionNegotiation; }
+
+    /** Stores the first completed session report, leaving it immutable thereafter. */
+    public void setSessionNegotiation(SessionNegotiation sessionNegotiation) {
+        if (this.sessionNegotiation == null) {
+            this.sessionNegotiation = sessionNegotiation;
+        }
     }
 
     /**
