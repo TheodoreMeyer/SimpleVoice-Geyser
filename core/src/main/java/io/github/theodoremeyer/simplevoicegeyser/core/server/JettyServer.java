@@ -1,8 +1,8 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.server;
 
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
-import io.github.theodoremeyer.simplevoicegeyser.core.server.servlets.JettyWebSocket;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.servlets.ContributorsServlet;
+import io.github.theodoremeyer.simplevoicegeyser.core.server.servlets.JettyWebSocket;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.servlets.ResourceServlet;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.servlets.WebConfigServlet;
 import org.eclipse.jetty.server.Server;
@@ -47,8 +47,6 @@ public final class JettyServer {
                 Math.round(idleTimeoutMinutes * 60)
         );
 
-
-
         ServerConnector connector = new ServerConnector(server);
         connector.setHost(host);
         connector.setPort(port);
@@ -67,12 +65,19 @@ public final class JettyServer {
         context.setContextPath(SvgCore.getConfig().CONTEXT_PATH.get());
         server.setHandler(context);
 
+        if (SvgCore.getConfig().PROXY_ENABLED.get()) {
+
+            if (SvgCore.getConfig().WEB_SHOW_CONTRIBUTORS.get()) {
+                // Contributors JSON for the optional join-page GitHub contributors showcase
+                context.addServlet(new ServletHolder(new ContributorsServlet()), "/svg-contributors.json");
+            }
+
+            // Serve all static resources from /web
+            context.addServlet(new ServletHolder(new ResourceServlet()), "/*");
+        }
+
         // Public web branding / default language (must be before catch-all /*)
         context.addServlet(new ServletHolder(new WebConfigServlet()), "/svg-web-config.json");
-        context.addServlet(new ServletHolder(new ContributorsServlet()), "/svg-contributors.json");
-
-        // Serve all static resources from /web
-        context.addServlet(new ServletHolder(new ResourceServlet()), "/*");
 
         // Register WebSocket at /ws
         JettyWebSocketServletContainerInitializer.configure(context, (servletContext, wsContainer) -> {
