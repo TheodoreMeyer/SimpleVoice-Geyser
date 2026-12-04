@@ -306,7 +306,7 @@ public final class JettyWebSocket {
         }
         if (session != null && session.isOpen()) {
             sendRaw(ConnectionStates.MessageType.ERROR,
-                    "This server requires Opus microphone audio. Use an Opus-capable client.", true);
+                    "This client must support the current Opus audio protocol.", true);
             session.close(ConnectionStates.DisconnectCodes.FATAL_ERROR.getCode(),
                     "Opus microphone audio required");
         }
