@@ -14,10 +14,6 @@ public final class AudioByteCompiler {
      */
     public static final byte CODEC_OPUS = 1;
 
-    /**
-     * Code for Legacy Pcm audio
-     */
-    public static final byte CODEC_PCM16_LE = 2;
 
     /**
      * Code to say it's a static packet
@@ -44,7 +40,7 @@ public final class AudioByteCompiler {
 
     private static final byte MAGIC_0 = 'S';
     private static final byte MAGIC_1 = 'V';
-    private static final byte VERSION_2 = 2;
+    private static final byte FRAME_VERSION = 2;
     private static final int HEADER_SIZE = 20;
     private static final int SENDER_UUID_SIZE = 16;
     private static final int DEFAULT_SAMPLE_RATE = 48_000;
@@ -56,19 +52,6 @@ public final class AudioByteCompiler {
 
 
     /**
-     * Compile audio for older clients that can't use the audio.
-     * @param stereoPcm audio to compile
-     * @return compiled audio as a packet
-     */
-    public byte[] compileLegacyStereoPcm(short[] stereoPcm) {
-        ByteBuffer buffer = ByteBuffer.allocate(stereoPcm.length * 2).order(ByteOrder.LITTLE_ENDIAN);
-        for (short sample : stereoPcm) {
-            buffer.putShort(sample);
-        }
-        return buffer.array();
-    }
-
-    /**
      * Compile audio into Bytes (no sender UUID).
      * @param sequenceNumber number of the packet
      * @param pan audio pan
@@ -77,30 +60,30 @@ public final class AudioByteCompiler {
      * @param opusPayload the audio itseld
      * @return a byte array ready to be sent to the client
      */
-    public byte[] compileSvgV2Opus(
+    public byte[] compileOpusFrame(
             long sequenceNumber,
             float pan,
             float gain,
             byte flags,
             byte[] opusPayload
     ) {
-        return compileSvgV2Opus(sequenceNumber, pan, gain, flags, opusPayload, null);
+        return compileOpusFrame(sequenceNumber, pan, gain, flags, opusPayload, null);
     }
 
     /**
-     * Compile svg-v2 Opus with optional sender UUID for per-player receive volume.
+     * Compile a framed Opus packet with optional sender UUID for per-player receive volume.
      * When {@code sender} is non-null, {@link #FLAG_HAS_SENDER} is set and 16 big-endian
      * UUID bytes are written after the 20-byte header (payloadLen still covers codec data only).
      *
      * @param sequenceNumber packet sequence for ordering / loss detection
      * @param pan stereo pan in {@code [-1, 1]}
      * @param gain linear gain factor
-     * @param flags svg-v2 flag bits
+     * @param flags framed Opus flag bits
      * @param opusPayload Opus frame bytes; null treated as empty
      * @param sender optional speaker UUID for per-player volume; null omits sender bytes
-     * @return little-endian svg-v2 packet bytes
+     * @return little-endian framed Opus packet bytes
      */
-    public byte[] compileSvgV2Opus(
+    public byte[] compileOpusFrame(
             long sequenceNumber,
             float pan,
             float gain,
@@ -120,7 +103,7 @@ public final class AudioByteCompiler {
 
         buffer.put(MAGIC_0);
         buffer.put(MAGIC_1);
-        buffer.put(VERSION_2);
+        buffer.put(FRAME_VERSION);
         buffer.put(outFlags);
         buffer.putInt((int) sequenceNumber);
         buffer.putShort(quantizeSignedQ15(pan));

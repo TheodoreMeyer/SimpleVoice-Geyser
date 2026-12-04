@@ -183,23 +183,11 @@ export function getEffectiveGain(uuid) {
 /**
  * Multiply samples in-place by user receive gain.
  * @param {Float32Array} samples
- * @param {string|null|undefined} uuid null = Other bucket (svg-v2 without sender)
+ * @param {string|null|undefined} uuid null = Other bucket (framed Opus without sender)
  * @returns {Float32Array}
  */
 export function applyUserGain(samples, uuid) {
     return multiplySamples(samples, getEffectiveGain(uuid));
-}
-
-/**
- * Legacy PCM path: master volume only (no per-player / Other).
- * @param {Float32Array} samples
- * @returns {Float32Array}
- */
-export function applyMasterGainOnly(samples) {
-    if (prefs.deafen) {
-        return multiplySamples(samples, 0);
-    }
-    return multiplySamples(samples, clampPercent(prefs.master) / 100);
 }
 
 /** @param {Float32Array} samples @param {number} gain */
