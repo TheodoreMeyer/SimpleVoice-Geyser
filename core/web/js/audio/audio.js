@@ -343,7 +343,7 @@ export class SvgAudio {
         if (buffer instanceof Float32Array) {
             this.audioWorkletNode.port.postMessage({
                 type: "pcm",
-                buffer: { samples: buffer, channels: 1, senderId: "legacy" }
+                buffer: {samples: buffer, channels: 1, senderId: "unknown"}
             });
             return;
         }
