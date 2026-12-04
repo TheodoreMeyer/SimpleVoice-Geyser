@@ -38,6 +38,7 @@ Sets your personal voice chat password.
 - On Fabric servers, and on networks that use the Velocity proxy, do not add `confirm`. On a Velocity network it would become part of the password.
 - Passwords typed in a command can show up in the console and logs. Bedrock players can run `/svg pswd` or `/svg` without a password to use a form instead.
 - On a Velocity network the password is stored on the proxy and works for every backend.
+- On Velocity, Paper, Purpur and Spigot servers, the password may contain spaces. Fabric does not allow spaces in passwords.
 
 ---
 
@@ -139,8 +140,11 @@ Leaves the current voice group.
 
 ## /svg reload
 
-* Reloads the plugin configuration. Please note that this does not reload everything.
+* Reloads the plugin configuration from disk.
+* Restarts the Jetty web server so settings such as `server.port`, `server.bind-address`, `server.context-path`, `client.idletimeout`, and web branding take effect.
+* Connected web clients are disconnected and must rejoin.
 * Requires * `svg.admin` permission.
+* **Velocity proxy:** run `svg reload` in the Velocity console (or `/svg reload` in-game with `svg.admin`). Intercepted via command events (not a registered Velocity command), so backend `/svg` tab-complete still works. Reloads `plugins/SimpleVoice-Geyser/config.yml`; Jetty restarts only if bind/port/ssl changed. **In-game `/svg reload` via Velocity is proxy-only** — it is never forwarded to a backend. Does **not** reload backend server configs — reload each backend from that server's own console.
 ---
 
 ## /svg checkUpdate

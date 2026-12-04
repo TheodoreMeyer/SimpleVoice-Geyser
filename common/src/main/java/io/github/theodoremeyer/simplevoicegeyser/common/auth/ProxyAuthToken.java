@@ -1,4 +1,4 @@
-package io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth;
+package io.github.theodoremeyer.simplevoicegeyser.common.auth;
 
 import org.json.JSONObject;
 

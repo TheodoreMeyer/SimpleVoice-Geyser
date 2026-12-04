@@ -15,10 +15,34 @@ This page documents version upgrade behavior and breaking changes.
 - Upgrading to newer versions is supported unless stated otherwise
 - Downgrading is **not supported**
 - Always back up your server before upgrading
+- Detailed per-release notes may also live under `docs/releases/<version>.md`
 
 ---
 
 ## Version-Specific Notes
+
+### Upgrade to 0.2.0
+
+- **Folia:** region-safe EntityScheduler messaging and spatial yaw cache; same Spigot jar (`folia-supported: true`). See [Compatibility]({% project_link install/compatibility %}).
+- **Svg-App version gate** uses `client.require-latest` (default `true`: exact plugin version). Set `false` only as a temporary escape hatch to accept the same major.minor (any patch).
+- **`/svg reload`** restarts Jetty; players need `svg.admin` (default op). Connected web clients are disconnected.
+- **Web UI:** SVC-style hub / Settings / Groups / volumes; wipe `plugins/<SimpleVoice-Geyser>/web/` (or Fabric `config/.../web/`) after upgrade so HTML/JS/CSS extract cleanly, then hard-refresh (`Ctrl+F5`).
+- **Create Group** offers Isolated / Normal / Open (default Isolated). A password only locks who may join — it does not mute nearby players.
+- **Pending join:** after a valid web password, the server waits up to `client.vctimeout` seconds (default 60) for the player to appear in Minecraft. Floodgate usernames use Floodgate’s configured prefix (not a hardcoded `.`).
+- **Web branding** via `client.web.*` (`default-language`, `server-name`, `tagline`, `default-theme` default **light**, `show-contributors`), served at `/svg-web-config.json`.
+- **Config backups** move to `backups/configs/` (rotates to `config.backups.max-files`, default 6). Legacy root `config-*.yml.bak` files are migrated on the next backup.
+- **Velocity:** use matching Svg-Velocity + backend versions. Proxy join wait, web-config, and contributors endpoints align with backend behavior — see [Velocity Proxy Setup]({% project_link velocity %}).
+
+Upgrade steps:
+
+1. Stop the server (and Velocity if used).
+2. Back up `config.yml` / `config.json` and any customized `web/` folder.
+3. Replace the plugin JAR(s) with **0.2.0** (proxy + every backend on a network).
+4. Delete `plugins/<SimpleVoice-Geyser>/web/` if you use overrides (or want a clean extract).
+5. Start the server; let new config keys merge.
+6. Hard-refresh the browser (`Ctrl+F5`). Clear reverse-proxy caches for `/js/` if needed.
+
+---
 
 ### Upgrade to 0.1.5
 

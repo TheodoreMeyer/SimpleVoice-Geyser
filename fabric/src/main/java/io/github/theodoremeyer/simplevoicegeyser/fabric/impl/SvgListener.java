@@ -1,8 +1,11 @@
 package io.github.theodoremeyer.simplevoicegeyser.fabric.impl;
 
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
+import io.github.theodoremeyer.simplevoicegeyser.core.server.packets.ChatBroadcaster;
 import io.github.theodoremeyer.simplevoicegeyser.fabric.impl.sender.FabricPlayer;
+import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.UUID;
@@ -44,6 +47,24 @@ public class SvgListener {
                             return null;
                         });
             }
+        });
+
+        // Public chat → web clients (prefer display name so rank prefixes keep colors when present)
+        ServerMessageEvents.CHAT_MESSAGE.register((message, sender, params) -> {
+            if (sender == null || message == null) {
+                return;
+            }
+            Component content = message.decoratedContent();
+            String plain = content == null ? "" : content.getString();
+            if (plain.isBlank()) {
+                return;
+            }
+            Component display = sender.getDisplayName();
+            String displayName = display == null ? sender.getScoreboardName() : display.getString();
+            if (displayName == null || displayName.isBlank()) {
+                displayName = sender.getScoreboardName();
+            }
+            ChatBroadcaster.onMinecraftChat(displayName, sender.getUUID(), plain);
         });
     }
 }

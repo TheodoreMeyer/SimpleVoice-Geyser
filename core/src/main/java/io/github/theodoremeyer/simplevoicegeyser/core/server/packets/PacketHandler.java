@@ -1,6 +1,6 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.server.packets;
 
-import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.ConnectionStates;
+import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.servlets.JettyWebSocket;
 import org.json.JSONObject;
 
@@ -21,6 +21,9 @@ public final class PacketHandler {
         register(new ChatPacket());
         register(new JoinPacket());
         register(new CapabilitiesPacket());
+        register(new JoinGroupPacket());
+        register(new LeaveGroupPacket());
+        register(new CreateGroupPacket());
     }
 
     /**

@@ -25,14 +25,18 @@ After you change a file, run `/svg reload` (permission `svg.admin`, or the conso
 
 | Option                    | Default   | What it does                                  |
 |---------------------------|-----------|-----------------------------------------------|
+| `client.vctimeout`        | `60`      | Seconds to wait after a valid web password for the player to join Minecraft |
 | `client.idletimeout`      | `2`       | Minutes of silence before a player is dropped |
 | `client.requireBedrock`   | `false`   | Only Bedrock players may join                 |
 | `client.useEmoteForSVG`   | `true`    | Bedrock players open the menu with an emote   |
 | `client.web-chat-enabled` | `true`    | Web and app players can write in game chat    |
 | `client.join-message`     | on        | Message for players who have no password yet  |
 | `client.allowedTypes`     | allow all | Which clients may join: the page, the app     |
+| `client.require-latest`   | `true`    | Svg-App must match the plugin version exactly |
 
 The idle timeout can be 0.5 to 10 minutes. On a Velocity network the proxy uses its own fixed 2 minutes.
+
+`client.vctimeout` drives the pending-join countdown on the voice page (also exposed as `joinTimeoutSeconds` in `/svg-web-config.json`).
 
 If `useEmoteForSVG` clashes with Geyser, turn off `off-hand-emote` in Geyser's config.
 
@@ -136,6 +140,20 @@ The page port is not the Minecraft port. Players also need Simple Voice Chat's o
 
 To open the page at an address like `https://example.com/svg/`, see [HTTPS and Reverse Proxies]({% project_link install/proxy %}). Restart the server after you change any of these three options.
 
+### Web branding (`client.web`)
+
+Served to the browser at `/svg-web-config.json`.
+
+| Option                         | Default               | What it does                                      |
+|--------------------------------|-----------------------|---------------------------------------------------|
+| `client.web.default-language`  | `en`                  | UI language when the visitor has no saved choice  |
+| `client.web.server-name`       | `Simple Voice Chat`   | Join page title / browser title                   |
+| `client.web.tagline`           | empty                 | Optional subtitle under the server name           |
+| `client.web.default-theme`     | `light`               | Default UI theme when no preference is saved      |
+| `client.web.show-contributors` | `true`                | Show the contributors reel on the join page       |
+
+Theme preference, once chosen, is stored in the browser (`localStorage`). See [Web Override]({% project_link install/web-override %}) for editing extracted HTML/CSS/JS.
+
 ---
 
 ## The default group
@@ -237,16 +255,23 @@ The `proxy` section of a backend's config only matters behind a Velocity proxy. 
 | `updatechecker.enable` | `true`  | Check for new versions               |
 | `config-version`       | current | Do not change. The file may be reset |
 
-The file also contains `client.vctimeout`. The current version does not use it.
-
 {% dropdownStart The full default file %}
 
 ```yaml
 client:
+  vctimeout: 60
   idletimeout: 2
   requireBedrock: false
   useEmoteForSVG: true
   web-chat-enabled: true
+  require-latest: true
+
+  web:
+    default-language: en
+    server-name: "Simple Voice Chat"
+    tagline: ""
+    default-theme: light
+    show-contributors: true
 
   join-message:
     enabled: true
@@ -293,7 +318,7 @@ debug: false
 updatechecker:
   enable: true
 
-config-version: 0.1.5
+config-version: 0.2.0
 ```
 
 {% dropdownEnd %}

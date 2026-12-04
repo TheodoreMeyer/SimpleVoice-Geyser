@@ -322,7 +322,11 @@ function captureFixture(t) {
         }}}
     });
     globalThis.AudioWorkletNode = class {
-        constructor() { this.port = {onmessage: null}; this.disconnected = false; nodes.push(this); }
+        constructor() {
+            this.port = {onmessage: null, postMessage() {}};
+            this.disconnected = false;
+            nodes.push(this);
+        }
         disconnect() { this.disconnected = true; }
     };
     const audio = new SvgAudio();
@@ -330,6 +334,11 @@ function captureFixture(t) {
     audio.audioRuntime.canCaptureMic = true;
     audio.audioContext = {
         resume: async () => {},
+        createGain: () => ({
+            gain: {value: 1},
+            connect() {},
+            disconnect() {}
+        }),
         createMediaStreamSource: () => {
             const source = {disconnected: false, connect() {}, disconnect() { this.disconnected = true; }};
             sources.push(source);
@@ -515,7 +524,7 @@ test("SvgAudio forwards the worklet capture timestamp to its mic callback", asyn
     const instances = [];
     class FakeAudioWorkletNode {
         constructor() {
-            this.port = {onmessage: null};
+            this.port = {onmessage: null, postMessage() {}};
             instances.push(this);
         }
         connect() {}
@@ -532,6 +541,7 @@ test("SvgAudio forwards the worklet capture timestamp to its mic callback", asyn
         audio.audioRuntime.canCaptureMic = true;
         audio.audioContext = {
             resume: async () => {},
+            createGain: () => ({gain: {value: 1}, connect() {}, disconnect() {}}),
             createMediaStreamSource: () => ({connect() {}, disconnect() {}})
         };
         audio.setMicTransmissionEnabled(true);

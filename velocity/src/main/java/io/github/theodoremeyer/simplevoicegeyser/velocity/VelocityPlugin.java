@@ -12,12 +12,15 @@ import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.geyser.GeyserForms;
-import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.auth.ProxyAuthRateLimiter;
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthRateLimiter;
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.ProxyAuthToken;
+import io.github.theodoremeyer.simplevoicegeyser.velocity.BuildInfo;
+import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.data.ProxyDataFolders;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.data.ProxyPasswordStore;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.data.VelocityConfigFile;
-import io.github.theodoremeyer.simplevoicegeyser.velocity.proxy.ProxyAuthToken;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.proxy.ProxyJettyServer;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.proxy.ProxySessionManager;
+import io.github.theodoremeyer.simplevoicegeyser.velocity.proxy.ProxyWebFileManager;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.proxy.ProxyWebSocket;
 import org.json.JSONObject;
 import org.slf4j.Logger;
@@ -28,6 +31,9 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 
 /**
  * Velocity plugin entry point for the SimpleVoice-Geyser proxy frontend.
@@ -39,7 +45,7 @@ import java.util.UUID;
  */
 @Plugin(
         id = "svg",
-        name = "SVG",
+        name = "SimpleVoice-Geyser",
         description = "Proxy frontend for Simple Voice Geyser.",
         authors = {"TheodoreMeyer", "Pbarrera813"},
         version = "0.1.5",
@@ -52,14 +58,19 @@ public final class VelocityPlugin {
 
     private final ProxyServer server;
     private final Logger logger;
-    private final Path dataDirectory;
+    private final Path injectedDataDirectory;
 
+    private Path dataDirectory;
     private ProxySessionManager sessionManager;
-    private ProxyAuthRateLimiter authRateLimiter;
+    private AuthRateLimiter authRateLimiter;
     private VelocityConfigFile configFile;
     private ProxyPasswordStore passwordStore;
     private ProxyJettyServer webServer;
+    private ProxyWebFileManager webFileManager;
     private GeyserForms geyserForms;
+    private ScheduledExecutorService scheduler;
+    /** Browser sessions waiting for the player to appear on a backend. */
+    private final ConcurrentHashMap<UUID, ProxyWebSocket> pendingJoins = new ConcurrentHashMap<>();
 
     /**
      * Create the plugin container; dependencies are provided by Velocity's
@@ -73,7 +84,7 @@ public final class VelocityPlugin {
     public VelocityPlugin(ProxyServer server, Logger logger, @DataDirectory Path dataDirectory) {
         this.server = server;
         this.logger = logger;
-        this.dataDirectory = dataDirectory;
+        this.injectedDataDirectory = dataDirectory;
     }
 
     /**
@@ -84,14 +95,21 @@ public final class VelocityPlugin {
      */
     @Subscribe
     public void onProxyInitialize(ProxyInitializeEvent event) {
+        this.dataDirectory = ProxyDataFolders.resolve(injectedDataDirectory, logger);
         File dataDir = dataDirectory.toFile();
         if (!dataDir.exists()) {
             dataDir.mkdirs();
         }
 
-        this.configFile = new VelocityConfigFile(new File(dataDir, "config.json"));
+        this.configFile = new VelocityConfigFile(dataDir);
         ensureProxyDefaults();
-        this.passwordStore = new ProxyPasswordStore(dataDir, logger);
+        this.webFileManager = new ProxyWebFileManager(dataDir, BuildInfo.BUILD_ID, logger);
+        this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "svg-velocity-pending-join");
+            thread.setDaemon(true);
+            return thread;
+        });
+        this.passwordStore = new ProxyPasswordStore(dataDir, logger, this::getFloodgateUsernamePrefix);
         this.sessionManager = new ProxySessionManager(this);
 
         // Register Geyser forms if Geyser is present.
@@ -100,35 +118,190 @@ public final class VelocityPlugin {
         int maxFailures = configFile.getInt("proxy.security.max-auth-failures", 5);
         int failureDuration = configFile.getInt("proxy.security.auth-fail-duration", 3);
         int lockDuration = configFile.getInt("proxy.security.auth-lock-duration", 8);
-        this.authRateLimiter = new ProxyAuthRateLimiter(
+        this.authRateLimiter = new AuthRateLimiter(
                 maxFailures,
                 Duration.ofMinutes(failureDuration),
                 Duration.ofMinutes(lockDuration),
-                logger
+                msg -> logger.warn(msg)
         );
 
-        server.getEventManager().register(
-                this,
-                new VelocityCommand(passwordStore, geyserForms)
-        );
-
-        int port = configFile.getInt("proxy.port", 8080);
-        String host = configFile.getString("proxy.bind_address", "0.0.0.0");
-        Duration idleTimeout = Duration.ofMinutes(2);
+        // Event intercept only — do not register a Velocity CommandManager command for /svg.
+        // Registering one blocks backend /svg handling and tab-complete through the proxy.
+        server.getEventManager().register(this, new VelocityCommand(this, passwordStore, geyserForms));
 
         try {
-            File certificate = null;
-            File key = null;
-            if ("file".equalsIgnoreCase(configFile.getString("ssl.type", "none"))) {
-                certificate = resolveConfigPath(configFile.getString("ssl.file.cert", "ssl/cert.pem"));
-                key = resolveConfigPath(configFile.getString("ssl.file.key", "ssl/key.pem"));
-            }
-            this.webServer = new ProxyJettyServer(host, port, idleTimeout, certificate, key);
-            webServer.start(this);
-            logger.info("[Proxy] Web frontend started on {}:{}", host, port);
-            logger.info("[Proxy] Serving web client build {}", BuildInfo.BUILD_ID);
+            int port = configFile.getInt("proxy.port", 8080);
+            String host = configFile.getString("proxy.bind-address", "0.0.0.0");
+            startWebFrontend();
+            logger.info("[Proxy] Web frontend listening on {}:{} (NPM upstream must match this port)", host, port);
         } catch (Exception e) {
-            logger.error("[Proxy] Failed to start web frontend", e);
+            logger.error(
+                    "[Proxy] Failed to start web frontend — website will 502 until this is fixed. "
+                            + "Check proxy.port in {} (NPM is unchanged; SVG must listen on the same port).",
+                    new File(dataDirectory.toFile(), "config.yml").getAbsolutePath(),
+                    e
+            );
+        }
+    }
+
+    /**
+     * Reload {@code config.yml} from disk. {@code clients.*}, branding, secrets and
+     * timeouts apply immediately. Jetty is only restarted when bind/port/ssl change
+     * <em>or</em> when the web server is not actually running (failed boot / dead
+     * connector). Avoids needless 502s from stopping the site on every config tweak,
+     * while still recovering a down frontend without a full Velocity restart.
+     */
+    public synchronized ReloadResult reloadProxy() {
+        try {
+            String oldHost = configFile.getString("proxy.bind-address", "0.0.0.0");
+            int oldPort = configFile.getInt("proxy.port", 8080);
+            String oldSsl = configFile.getString("ssl.type", "none");
+            String oldCert = configFile.getString("ssl.file.cert", "ssl/cert.pem");
+            String oldKey = configFile.getString("ssl.file.key", "ssl/key.pem");
+
+            File configPath = new File(dataDirectory.toFile(), "config.yml");
+            logger.info("[Proxy] Reloading config from {}", configPath.getAbsolutePath());
+            warnIfLegacyConfigAlsoPresent();
+
+            configFile.reload();
+            ensureProxyDefaults();
+            rebuildAuthRateLimiter();
+
+            if (webFileManager != null) {
+                webFileManager.extractAssets();
+            }
+
+            String newHost = configFile.getString("proxy.bind-address", "0.0.0.0");
+            int newPort = configFile.getInt("proxy.port", 8080);
+            String newSsl = configFile.getString("ssl.type", "none");
+            String newCert = configFile.getString("ssl.file.cert", "ssl/cert.pem");
+            String newKey = configFile.getString("ssl.file.key", "ssl/key.pem");
+
+            boolean webDown = webServer == null || !webServer.isRunning();
+            boolean networkChanged = !oldHost.equals(newHost)
+                    || oldPort != newPort
+                    || !oldSsl.equalsIgnoreCase(newSsl)
+                    || !oldCert.equals(newCert)
+                    || !oldKey.equals(newKey);
+            boolean needsWebRestart = webDown || networkChanged;
+
+            String listenSummary = newHost + ":" + newPort;
+            if (!configFile.has("proxy.port")) {
+                logger.error(
+                        "[Proxy] config.yml has no proxy.port — defaulting to {}. "
+                                + "NPM will 502 if it still targets another allocation port.",
+                        newPort
+                );
+            } else {
+                logger.info("[Proxy] Config proxy.port={} bind-address={} (NPM upstream must match)", newPort, newHost);
+            }
+
+            if (!needsWebRestart) {
+                String actual = webServer.listenAddress();
+                logger.info(
+                        "[Proxy] Config reloaded (clients/web/secrets apply live; web still on {} / actual {})",
+                        listenSummary,
+                        actual
+                );
+                return new ReloadResult(false, "Web server left running on " + actual
+                        + " (config " + listenSummary + ") — clients/branding/secret already apply.");
+            }
+
+            if (webDown && !networkChanged) {
+                logger.warn(
+                        "[Proxy] Web frontend was down — forcing Jetty (re)start on {} without Velocity restart",
+                        listenSummary
+                );
+            }
+
+            boolean webRestarted = restartWebFrontend();
+            String actual = webServer != null && webServer.isRunning() ? webServer.listenAddress() : "down";
+            logger.info(
+                    "[Proxy] Config reloaded (webRestarted={}, configListen={}, actual={})",
+                    webRestarted,
+                    listenSummary,
+                    actual
+            );
+            return new ReloadResult(
+                    webRestarted,
+                    webRestarted
+                            ? "Web server now listening on " + actual + " (config " + listenSummary + ")"
+                            : "Web restart failed — check console; Velocity restart may be needed."
+            );
+        } catch (Exception e) {
+            logger.error("[Proxy] Reload failed", e);
+            return new ReloadResult(false, e.getMessage());
+        }
+    }
+
+    public record ReloadResult(boolean webRestarted, String message) {}
+
+    private void rebuildAuthRateLimiter() {
+        int maxFailures = configFile.getInt("proxy.security.max-auth-failures", 5);
+        int failureDuration = configFile.getInt("proxy.security.auth-fail-duration", 3);
+        int lockDuration = configFile.getInt("proxy.security.auth-lock-duration", 8);
+        AuthRateLimiter previous = this.authRateLimiter;
+        AuthRateLimiter next = new AuthRateLimiter(
+                maxFailures,
+                Duration.ofMinutes(failureDuration),
+                Duration.ofMinutes(lockDuration),
+                msg -> logger.warn(msg)
+        );
+        next.importActiveEntries(previous);
+        this.authRateLimiter = next;
+    }
+
+    private void startWebFrontend() throws Exception {
+        int port = configFile.getInt("proxy.port", 8080);
+        String host = configFile.getString("proxy.bind-address", "0.0.0.0");
+        Duration idleTimeout = Duration.ofMinutes(2);
+
+        File certificate = null;
+        File key = null;
+        if ("file".equalsIgnoreCase(configFile.getString("ssl.type", "none"))) {
+            certificate = resolveConfigPath(configFile.getString("ssl.file.cert", "ssl/cert.pem"));
+            key = resolveConfigPath(configFile.getString("ssl.file.key", "ssl/key.pem"));
+        }
+        // Only publish webServer after a successful start. Assigning earlier left a
+        // non-null dead instance so svg reload skipped Jetty and NPM kept 502'ing.
+        ProxyJettyServer next = new ProxyJettyServer(host, port, idleTimeout, certificate, key);
+        next.start(this);
+        this.webServer = next;
+        logger.info("[Proxy] Web frontend started on {} (requested {}:{})", next.listenAddress(), host, port);
+        logger.info("[Proxy] Serving web client build {}", BuildInfo.BUILD_ID);
+    }
+
+    private boolean restartWebFrontend() {
+        ProxyJettyServer previous = webServer;
+        webServer = null;
+        try {
+            if (previous != null) {
+                try {
+                    previous.stop();
+                } catch (Exception stopError) {
+                    logger.warn("[Proxy] Error while stopping previous web frontend (continuing restart)", stopError);
+                }
+                // Give the OS a moment to release the listen port after stop().
+                try {
+                    Thread.sleep(250L);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            startWebFrontend();
+            return webServer != null && webServer.isRunning();
+        } catch (Exception e) {
+            logger.error("[Proxy] Failed to restart web frontend after reload", e);
+            // Best-effort: bring the site back so NPM does not keep returning 502.
+            try {
+                startWebFrontend();
+                logger.warn("[Proxy] Web frontend recovered after failed restart attempt");
+                return webServer != null && webServer.isRunning();
+            } catch (Exception recovery) {
+                logger.error("[Proxy] Web frontend recovery also failed — site is down until Velocity restart", recovery);
+                webServer = null;
+                return false;
+            }
         }
     }
 
@@ -140,9 +313,31 @@ public final class VelocityPlugin {
      */
     @Subscribe
     public void onServerConnected(ServerConnectedEvent event) {
+        Player player = event.getPlayer();
+        ProxyWebSocket pending = pendingJoins.get(player.getUniqueId());
+        if (pending != null) {
+            pending.onPlayerReady(player);
+        }
         if (sessionManager != null) {
             sessionManager.onServerConnected(event);
         }
+    }
+
+    public void registerPendingJoin(UUID uuid, ProxyWebSocket socket) {
+        if (uuid == null || socket == null) {
+            return;
+        }
+        ProxyWebSocket previous = pendingJoins.put(uuid, socket);
+        if (previous != null && previous != socket) {
+            previous.onProxyDisconnect();
+        }
+    }
+
+    public void unregisterPendingJoin(UUID uuid, ProxyWebSocket socket) {
+        if (uuid == null || socket == null) {
+            return;
+        }
+        pendingJoins.computeIfPresent(uuid, (ignored, current) -> current == socket ? null : current);
     }
 
     /**
@@ -174,6 +369,9 @@ public final class VelocityPlugin {
         } catch (Exception e) {
             logger.debug("[Proxy] Failed to stop web server", e);
         }
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+        }
     }
 
     /**
@@ -202,9 +400,9 @@ public final class VelocityPlugin {
 
     /**
      * Get the authentication rate limiter.
-     * @return the {@link ProxyAuthRateLimiter}
+     * @return the shared auth rate limiter
      */
-    public ProxyAuthRateLimiter getAuthRateLimiter() {
+    public AuthRateLimiter getAuthRateLimiter() {
         return authRateLimiter;
     }
 
@@ -224,8 +422,12 @@ public final class VelocityPlugin {
         return 2;
     }
 
+    public ProxyWebFileManager getWebFileManager() {
+        return webFileManager;
+    }
+
     public boolean isValidControlSecret(String secret) {
-        String configured = configFile.getString("proxy.shared_secret", "");
+        String configured = configFile.getString("proxy.shared-secret", "");
         return secret != null && !configured.isBlank()
                 && MessageDigest.isEqual(configured.getBytes(StandardCharsets.UTF_8), secret.getBytes(StandardCharsets.UTF_8));
     }
@@ -237,6 +439,72 @@ public final class VelocityPlugin {
 
     private int getTransferTimeoutSeconds() {
         return Math.max(1, configFile.getInt("proxy.transfer-timeout-seconds", 60));
+    }
+
+    /**
+     * Scheduler for pending-join polls (daemon single thread).
+     */
+    public ScheduledExecutorService getScheduler() {
+        return scheduler;
+    }
+
+    /**
+     * Seconds to wait after a valid web password for the player to appear on the proxy.
+     * Mirrors backend {@code client.vctimeout}.
+     */
+    public int getJoinTimeoutSeconds() {
+        return Math.max(1, configFile.getInt("proxy.join-timeout-seconds", 60));
+    }
+
+    public String getWebDefaultLanguage() {
+        String value = configFile.getString("web.default-language", "en");
+        return value == null || value.isBlank() ? "en" : value.trim().toLowerCase();
+    }
+
+    public String getWebServerName() {
+        String value = configFile.getString("web.server-name", "Simple Voice Chat");
+        return value == null || value.isBlank() ? "Simple Voice Chat" : value.trim();
+    }
+
+    public String getWebTagline() {
+        String value = configFile.getString("web.tagline", "");
+        return value == null ? "" : value.trim();
+    }
+
+    public String getWebDefaultTheme() {
+        String value = configFile.getString("web.default-theme", "light");
+        if (value == null) {
+            return "light";
+        }
+        value = value.trim().toLowerCase();
+        return "dark".equals(value) || "light".equals(value) ? value : "light";
+    }
+
+    public boolean isShowContributors() {
+        return configFile.getBoolean("web.show-contributors", true);
+    }
+
+    public String getContributorsRepo() {
+        String value = configFile.getString("web.contributors-repo", "TheodoreMeyer/SimpleVoice-Geyser");
+        return value == null || value.isBlank() ? "TheodoreMeyer/SimpleVoice-Geyser" : value.trim();
+    }
+
+    /**
+     * Floodgate username prefix when Floodgate is present on the proxy; otherwise {@code "."}.
+     */
+    public String getFloodgateUsernamePrefix() {
+        String configured = configFile.getString("web.floodgate-username-prefix", null);
+        if (configured != null) {
+            return configured;
+        }
+        try {
+            Class<?> api = Class.forName("org.geysermc.floodgate.api.FloodgateApi");
+            Object instance = api.getMethod("getInstance").invoke(null);
+            Object prefix = api.getMethod("getPlayerPrefix").invoke(instance);
+            return prefix != null ? String.valueOf(prefix) : ".";
+        } catch (Throwable ignored) {
+            return ".";
+        }
     }
 
     /**
@@ -307,7 +575,7 @@ public final class VelocityPlugin {
         if (normalized.isEmpty()) {
             normalized = "default";
         }
-        String secret = configFile.getString("proxy.shared_secret", "");
+        String secret = configFile.getString("proxy.shared-secret", "");
         if (secret == null || secret.isBlank()) {
             throw new IllegalStateException("No nonblank signing secret configured for client " + normalized);
         }
@@ -328,7 +596,54 @@ public final class VelocityPlugin {
 
     private void ensureProxyDefaults() {
         configFile.migrateFromBundledDefaults("proxy");
+        if (!configFile.has("proxy.join-timeout-seconds")) {
+            configFile.set("proxy.join-timeout-seconds", 60);
+        }
+        if (!configFile.has("web.default-language")) {
+            configFile.set("web.default-language", "en");
+        }
+        if (!configFile.has("web.server-name")) {
+            configFile.set("web.server-name", "Simple Voice Chat");
+        }
+        if (!configFile.has("web.tagline")) {
+            configFile.set("web.tagline", "");
+        }
+        if (!configFile.has("web.default-theme")) {
+            configFile.set("web.default-theme", "light");
+        }
+        if (!configFile.has("web.show-contributors")) {
+            configFile.set("web.show-contributors", true);
+        }
+        if (!configFile.has("web.contributors-repo")) {
+            configFile.set("web.contributors-repo", "TheodoreMeyer/SimpleVoice-Geyser");
+        }
         configFile.save();
+    }
+
+    /**
+     * Prefer {@code plugins/SimpleVoice-Geyser}. If a leftover {@code plugins/svg}
+     * config still exists, edits there are ignored — a common cause of “I fixed
+     * the port but reload still 502s”.
+     */
+    private void warnIfLegacyConfigAlsoPresent() {
+        Path pluginsRoot = dataDirectory.getParent();
+        if (pluginsRoot == null) {
+            return;
+        }
+        Path legacy = pluginsRoot.resolve(ProxyDataFolders.LEGACY_FOLDER);
+        Path legacyYaml = legacy.resolve("config.yml");
+        Path legacyJson = legacy.resolve("config.json");
+        if (!dataDirectory.getFileName().toString().equals(ProxyDataFolders.PREFERRED_FOLDER)) {
+            return;
+        }
+        if (java.nio.file.Files.isRegularFile(legacyYaml) || java.nio.file.Files.isRegularFile(legacyJson)) {
+            logger.warn(
+                    "[Proxy] Ignoring leftover config in {} — active file is {}/config.yml. "
+                            + "Edit the SimpleVoice-Geyser copy (or delete the old svg folder).",
+                    legacy.toAbsolutePath(),
+                    dataDirectory.toAbsolutePath()
+            );
+        }
     }
 
     private File resolveConfigPath(String configuredPath) {

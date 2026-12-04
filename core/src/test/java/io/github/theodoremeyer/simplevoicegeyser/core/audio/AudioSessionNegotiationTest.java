@@ -55,4 +55,21 @@ class AudioSessionNegotiationTest {
         assertEquals(MicAudioFormat.PCM16LE, negotiation.getSelectedMicFormat());
         assertEquals(AudioTransportMode.SVG_V2, negotiation.getSelectedMode());
     }
+
+    @Test
+    void senderUuidCapabilityDefaultsFalseAndIsStoredFromFullUpdate() {
+        AudioSessionNegotiation negotiation = new AudioSessionNegotiation(AudioTransportMode.SVG_V2, true);
+        assertFalse(negotiation.clientSupportsSenderUuid());
+
+        negotiation.updateClientCapabilities(true, true, true, true, false);
+        assertFalse(negotiation.clientSupportsSenderUuid());
+        assertTrue(negotiation.summary().contains("senderUuid=false"));
+
+        negotiation.updateClientCapabilities(true, true, true, true, false, true);
+        assertTrue(negotiation.clientSupportsSenderUuid());
+        assertTrue(negotiation.summary().contains("senderUuid=true"));
+
+        negotiation.updateClientCapabilities(true, true, true, true);
+        assertFalse(negotiation.clientSupportsSenderUuid());
+    }
 }

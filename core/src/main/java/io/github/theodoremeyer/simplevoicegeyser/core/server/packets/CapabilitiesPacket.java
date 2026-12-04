@@ -4,7 +4,7 @@ import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 import io.github.theodoremeyer.simplevoicegeyser.core.audio.AudioSessionNegotiation;
 import io.github.theodoremeyer.simplevoicegeyser.core.audio.AudioTransportMode;
 import io.github.theodoremeyer.simplevoicegeyser.core.audio.MicAudioFormat;
-import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.ConnectionStates;
+import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.servlets.JettyWebSocket;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -88,6 +88,8 @@ public final class CapabilitiesPacket implements Packet {
             }
         }
 
+        boolean supportsSenderUuid = audio.optBoolean("supportsSenderUuid", false);
+
         AudioSessionNegotiation negotiation = socket.getAudioNegotiation();
 
         if (negotiation == null) {
@@ -107,7 +109,8 @@ public final class CapabilitiesPacket implements Packet {
                 supportsSvgV2,
                 supportsOpusDecoder,
                 secureContext,
-                supportsOpusMic
+                supportsOpusMic,
+                supportsSenderUuid
         );
 
         if (!socket.enforceMicFormatPolicy()) {
