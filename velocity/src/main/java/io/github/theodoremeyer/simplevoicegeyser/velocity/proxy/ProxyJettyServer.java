@@ -106,9 +106,12 @@ public final class ProxyJettyServer {
             webFiles.extractAssets();
         }
 
+        if (plugin.isShowContributors()) {
+            context.addServlet(new ServletHolder(new ProxyContributorsServlet(plugin)), "/svg-contributors.json");
+        }
+
         context.addServlet(new ServletHolder(new PlayerStateServlet(plugin)), "/api/player-state");
         context.addServlet(new ServletHolder(new ProxyWebConfigServlet(plugin)), "/svg-web-config.json");
-        context.addServlet(new ServletHolder(new ProxyContributorsServlet(plugin)), "/svg-contributors.json");
         context.addServlet(new ServletHolder(new ResourceServlet(webFiles)), "/*");
 
         JettyWebSocketServletContainerInitializer.configure(context, (servletContext, wsContainer) -> {
