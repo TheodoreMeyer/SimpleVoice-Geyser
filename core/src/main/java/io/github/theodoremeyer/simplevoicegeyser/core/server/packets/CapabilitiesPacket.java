@@ -19,7 +19,7 @@ public final class CapabilitiesPacket implements Packet {
     @Override
     public void handle(JettyWebSocket socket, JSONObject json) {
         if (socket.getSessionNegotiation() != null) {
-            reject(socket, "Session capabilities have already been reported.", "duplicate_capabilities");
+            reject(socket, "Session capabilities have already been reported.", "duplicate_capabilities", false);
             return;
         }
         JSONObject audio = json.optJSONObject("audio");
@@ -53,8 +53,11 @@ public final class CapabilitiesPacket implements Packet {
         }
         SessionNegotiation negotiation = new SessionNegotiation(serverVersion, gitHash, capabilities);
         socket.setSessionNegotiation(negotiation);
-        if (!negotiation.supportsAll(Set.of("opus-mic", "opus-decode", "secure-context", "sender-uuid"))) {
-            reject(socket, "This client must provide a secure context and support the current Opus audio protocol.", "required_capabilities_missing");
+
+        // Secure Context is usually required for Opus Encoding/Decoding, but workarounds exist, so we will not enforce it for now.
+        // It also allows for other client implementations that may not support Secure Context, but still support Opus Encoding/Decoding.
+        if (!negotiation.supportsAll(Set.of("opus-mic", "opus-decode", "sender-uuid"))) {
+            reject(socket, "This client must support the current Opus audio protocol.", "required_capabilities_missing");
             return;
         }
         JSONObject ack = new JSONObject().put("type", "capabilities_ack");
@@ -62,8 +65,13 @@ public final class CapabilitiesPacket implements Packet {
     }
 
     private static void reject(JettyWebSocket socket, String message, String reason) {
-        socket.sendRaw(ConnectionStates.MessageType.ERROR, message, true);
-        if (socket.getSession() != null && socket.getSession().isOpen()) {
+        reject(socket, message, reason, true);
+    }
+
+    private static void reject(JettyWebSocket socket, String message, String reason, boolean closeSession) {
+        socket.sendRaw(ConnectionStates.MessageType.ERROR, message, closeSession);
+
+        if (closeSession && socket.getSession() != null && socket.getSession().isOpen()) {
             socket.getSession().close(ConnectionStates.DisconnectCodes.FATAL_ERROR.getCode(), reason);
         }
     }
