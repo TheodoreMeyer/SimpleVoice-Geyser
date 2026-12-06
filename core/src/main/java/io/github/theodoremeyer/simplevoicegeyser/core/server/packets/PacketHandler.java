@@ -19,7 +19,6 @@ public final class PacketHandler {
      */
     public PacketHandler() {
         register(new ChatPacket());
-        register(new JoinPacket());
         register(new CapabilitiesPacket());
         register(new JoinGroupPacket());
         register(new LeaveGroupPacket());

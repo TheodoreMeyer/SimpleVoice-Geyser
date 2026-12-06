@@ -39,6 +39,9 @@ public final class HelpCommand implements SubCommand {
         sender.sendMessage(SvgColor.YELLOW + "/svg pswd <password> "
                 + SvgColor.GRAY + "- Set your voice chat password");
 
+        sender.sendMessage(SvgColor.YELLOW + "/svg token [list|revoke <n|all>] "
+                + SvgColor.GRAY + "- Get a web login code (servers using token login)");
+
         sender.sendMessage(SvgColor.YELLOW + "/svg cgroup -name <name> [-t type] [-p password] [-ps] "
                 + SvgColor.GRAY + "- Create a voice chat svg");
 

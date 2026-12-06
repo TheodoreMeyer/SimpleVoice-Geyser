@@ -157,6 +157,7 @@ This is the map from "which server is the player on" to "which backend voice pag
 - `shared-secret` is created for you. Treat it like a password: anyone who has it can pretend to be any player. If it leaks, change it on the proxy and on every backend, then restart all of them.
 - `transfer-timeout-seconds` is how long the proxy waits for a player to arrive on the next server before it drops their voice connection.
 - `token-ttl-seconds` is how long the pass the proxy gives a backend stays valid.
+- `security.auth-type` is `password` (default) or `token`. With `token`, players run `/svg token` on the network, type the six-digit code on the page once, and the browser stays signed in for `security.token-lifetime-days` days (default 7). Codes and saved logins are held by the proxy; the backends' own `auth-type` is not used for logins that come through the proxy.
 
 {% dropdownEnd %}
 

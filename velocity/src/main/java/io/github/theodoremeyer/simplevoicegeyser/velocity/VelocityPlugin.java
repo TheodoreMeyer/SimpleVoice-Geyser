@@ -12,6 +12,7 @@ import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthRateLimiter;
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthTokens;
 import io.github.theodoremeyer.simplevoicegeyser.common.auth.ProxyAuthToken;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.geyser.GeyserForms;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.data.ProxyDataFolders;
@@ -28,7 +29,9 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -62,8 +65,13 @@ public final class VelocityPlugin {
     private Path dataDirectory;
     private ProxySessionManager sessionManager;
     private AuthRateLimiter authRateLimiter;
+
+    private static final Duration BROWSER_TICKET_TTL = Duration.ofSeconds(60);
+
+    private final String browserTicketKey = newTicketKey();
     private VelocityConfigFile configFile;
     private ProxyPasswordStore passwordStore;
+    private AuthTokens authTokens;
     private ProxyJettyServer webServer;
     private ProxyWebFileManager webFileManager;
     private GeyserForms geyserForms;
@@ -109,6 +117,10 @@ public final class VelocityPlugin {
             return thread;
         });
         this.passwordStore = new ProxyPasswordStore(dataDir, logger, this::getFloodgateUsernamePrefix);
+        this.authTokens = new AuthTokens(
+                new File(dataDir, "auth-tokens.json"),
+                () -> Duration.ofDays(Math.max(1, configFile.getInt("proxy.security.token-lifetime-days", 7)))
+        );
         this.sessionManager = new ProxySessionManager(this);
 
         // Register Geyser forms if Geyser is present.
@@ -397,6 +409,14 @@ public final class VelocityPlugin {
         return passwordStore;
     }
 
+    public AuthTokens getAuthTokens() {
+        return authTokens;
+    }
+
+    public boolean isTokenMode() {
+        return "token".equalsIgnoreCase(configFile.getString("proxy.security.auth-type", "password"));
+    }
+
     /**
      * Get the authentication rate limiter.
      * @return the shared auth rate limiter
@@ -557,10 +577,14 @@ public final class VelocityPlugin {
      * @param uuid       UUID of the player to issue the token for
      * @param username   username of the player to issue the token for
      * @param clientName name of the backend client entry the token targets
-     * @return the signed token string for the browser to present to the backend
+     * @param clientType    client kind from the login request
+     * @param clientVersion server release the client targets
+     * @param clientBuild   client build id
+     * @return the signed ticket the relay presents to the backend
      * @throws IllegalStateException if no non-blank signing secret is configured
      */
-    public synchronized String createProxyToken(UUID uuid, String username, String clientName) {
+    public synchronized String createProxyToken(UUID uuid, String username, String clientName,
+                                                String clientType, String clientVersion, String clientBuild) {
         String normalized = clientName == null ? "default" : clientName.trim();
         if (normalized.isEmpty()) {
             normalized = "default";
@@ -570,18 +594,24 @@ public final class VelocityPlugin {
             throw new IllegalStateException("No nonblank signing secret configured for client " + normalized);
         }
         int ttlSeconds = configFile.getInt("proxy.token-ttl-seconds", 120);
-        return ProxyAuthToken.create(uuid, username, secret, Duration.ofSeconds(ttlSeconds));
+        return ProxyAuthToken.create(uuid, username, secret, Duration.ofSeconds(ttlSeconds),
+                clientType, clientVersion, clientBuild);
     }
 
-    /**
-     * Sign a proxy auth token for a player targeting the {@code default} client entry.
-     *
-     * @param player player to issue the token for
-     * @return the signed token string
-     * @throws IllegalStateException if no signing secret is configured
-     */
-    public String createProxyToken(Player player) {
-        return createProxyToken(player.getUniqueId(), player.getUsername(), "default");
+    private static String newTicketKey() {
+        byte[] bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    public String createBrowserTicket(UUID uuid, String username,
+                                      String clientType, String clientVersion, String clientBuild) {
+        return ProxyAuthToken.create(uuid, username, browserTicketKey, BROWSER_TICKET_TTL,
+                clientType, clientVersion, clientBuild);
+    }
+
+    public ProxyAuthToken.Claims redeemBrowserTicket(String ticket) {
+        return ProxyAuthToken.validate(ticket, browserTicketKey);
     }
 
     private void ensureProxyDefaults() {

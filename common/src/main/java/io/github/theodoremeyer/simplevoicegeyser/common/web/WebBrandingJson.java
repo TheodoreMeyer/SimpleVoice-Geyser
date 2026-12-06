@@ -16,6 +16,7 @@ public final class WebBrandingJson {
      * @param joinTimeoutSeconds      Minecraft join wait timeout
      * @param defaultTheme            {@code light} or {@code dark}
      * @param floodgateUsernamePrefix Bedrock username prefix
+     * @param authType                {@code password} or {@code token}
      */
     public record Settings(
             String defaultLanguage,
@@ -23,7 +24,8 @@ public final class WebBrandingJson {
             String tagline,
             int joinTimeoutSeconds,
             String defaultTheme,
-            String floodgateUsernamePrefix
+            String floodgateUsernamePrefix,
+            String authType
     ) {}
 
     private WebBrandingJson() {}
@@ -77,6 +79,7 @@ public final class WebBrandingJson {
         json.put("joinTimeoutSeconds", joinTimeoutSeconds);
         json.put("defaultTheme", defaultTheme);
         json.put("floodgateUsernamePrefix", floodgate);
+        json.put("authType", "token".equalsIgnoreCase(settings.authType()) ? "token" : "password");
         return json;
     }
 }

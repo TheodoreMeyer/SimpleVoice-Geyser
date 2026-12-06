@@ -19,6 +19,20 @@ try {
 
 await SvgLang.loadWebConfig();
 setFloodgateUsernamePrefix(SvgLang.webBranding.floodgateUsernamePrefix);
+if (SvgLang.webBranding.authType === "token") {
+    const secretLabel = document.querySelector('label[for="password"]');
+    const secretInput = document.getElementById("password");
+    secretLabel?.setAttribute("svg-lang", "codeInput");
+    secretInput?.setAttribute("svg-lang-placeholder", "codePlaceholder");
+    secretInput?.removeAttribute("required");
+    secretInput?.setAttribute("autocomplete", "one-time-code");
+    secretInput?.setAttribute("inputmode", "numeric");
+    const saved = SvgWebSocket.savedLogin();
+    const usernameField = document.getElementById("username");
+    if (saved && usernameField) {
+        usernameField.value = saved.username;
+    }
+}
 SvgLang.detectLanguage();
 SvgLang.applyBranding();
 initTheme(SvgLang.webBranding);

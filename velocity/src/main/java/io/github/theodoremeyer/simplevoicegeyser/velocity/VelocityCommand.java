@@ -4,25 +4,28 @@ import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.command.CommandExecuteEvent;
 import com.velocitypowered.api.proxy.Player;
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthTokens;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.geyser.GeyserForms;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.data.ProxyPasswordStore;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.sender.VelocityPlayer;
 import net.kyori.adventure.text.Component;
 
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * Intercepts {@code /svg} on Velocity via {@link CommandExecuteEvent} only
  * (no CommandManager registration), so backend {@code /svg} commands and
  * tab-complete keep working through the proxy.
  * <p>
- * Handles proxy password store + {@code /svg reload}. Other player subcommands
+ * Handles proxy password store, {@code /svg token} login codes + {@code /svg reload}. Other player subcommands
  * are forwarded to the backend.
  */
 public final class VelocityCommand {
 
     private static final String ROOT_COMMAND = "svg";
     private static final String PASSWORD_SUBCOMMAND = "pswd";
+    private static final String TOKEN_SUBCOMMAND = "token";
     private static final String RELOAD_SUBCOMMAND = "reload";
 
     private final VelocityPlugin plugin;
@@ -73,6 +76,12 @@ public final class VelocityCommand {
             return;
         }
 
+        if (TOKEN_SUBCOMMAND.equalsIgnoreCase(args[1])) {
+            event.setResult(CommandExecuteEvent.CommandResult.denied());
+            handleTokenCommand(new VelocityPlayer(player), args);
+            return;
+        }
+
         // Non-password subcommands stay on the backend (keeps tab-complete / UX).
         if (!PASSWORD_SUBCOMMAND.equalsIgnoreCase(args[1])) {
             event.setResult(CommandExecuteEvent.CommandResult.forwardToServer());
@@ -116,6 +125,48 @@ public final class VelocityCommand {
         }
         if (result.message() != null && !result.message().isBlank()) {
             source.sendMessage(Component.text("[SVG] " + result.message()));
+        }
+    }
+
+    private void handleTokenCommand(VelocityPlayer player, String[] args) {
+        if (!plugin.isTokenMode()) {
+            player.sendMessage("Token login is off. This server uses passwords: /svg pswd <password>");
+            return;
+        }
+
+        AuthTokens tokens = plugin.getAuthTokens();
+        String action = args.length >= 3 ? args[2] : null;
+
+        if (action == null) {
+            player.sendMessage(AuthTokens.codeMessage(
+                    tokens.newCode(player.getUniqueId(), player.getName()), player.getName()));
+        } else if (action.equalsIgnoreCase("list")) {
+            List<AuthTokens.Session> sessions = tokens.list(player.getUniqueId());
+            if (sessions.isEmpty()) {
+                player.sendMessage("No saved browser logins.");
+            }
+            for (int i = 0; i < sessions.size(); i++) {
+                player.sendMessage(AuthTokens.describe(i + 1, sessions.get(i)));
+            }
+        } else if (action.equalsIgnoreCase("revoke") && args.length >= 4) {
+            int number = "all".equalsIgnoreCase(args[3]) ? 0 : parseNumber(args[3]);
+            if (number < 0) {
+                player.sendMessage("Usage: /svg token revoke <number|all>");
+                return;
+            }
+            int removed = tokens.revoke(player.getUniqueId(), number);
+            player.sendMessage(removed == 0 ? "No such saved login." : "Removed " + removed + " saved login(s).");
+        } else {
+            player.sendMessage("Usage: /svg token [list | revoke <number|all>]");
+        }
+    }
+
+    private static int parseNumber(String text) {
+        try {
+            int n = Integer.parseInt(text);
+            return n >= 1 ? n : -1;
+        } catch (NumberFormatException e) {
+            return -1;
         }
     }
 

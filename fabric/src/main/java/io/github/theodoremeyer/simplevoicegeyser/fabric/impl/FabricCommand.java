@@ -55,6 +55,24 @@ public class FabricCommand {
                                 )
                         )
 
+                        .then(literal("token")
+                                .executes(ctx -> execute(ctx, "token"))
+                                .then(literal("list")
+                                        .executes(ctx -> execute(ctx, "token", args -> args.put("action", "list")))
+                                )
+                                .then(literal("revoke")
+                                        .then(argument("target", StringArgumentType.word())
+                                                .executes(ctx -> {
+                                                    String target = StringArgumentType.getString(ctx, "target");
+                                                    return execute(ctx, "token", args -> {
+                                                        args.put("action", "revoke");
+                                                        args.put("target", target);
+                                                    });
+                                                })
+                                        )
+                                )
+                        )
+
                         // /svg jgroup <name> [password]
                         .then(literal("jgroup")
                                 .then(argument("name", StringArgumentType.word())

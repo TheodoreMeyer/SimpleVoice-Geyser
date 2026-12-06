@@ -30,7 +30,8 @@ public final class ProxyWebConfigServlet extends HttpServlet {
                 plugin.getWebTagline(),
                 plugin.getJoinTimeoutSeconds(),
                 plugin.getWebDefaultTheme(),
-                plugin.getFloodgateUsernamePrefix()
+                plugin.getFloodgateUsernamePrefix(),
+                plugin.isTokenMode() ? "token" : "password"
         ));
 
         byte[] body = json.toString().getBytes(StandardCharsets.UTF_8);

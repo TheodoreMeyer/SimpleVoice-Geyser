@@ -27,7 +27,8 @@ public final class WebConfigServlet extends HttpServlet {
                 SvgCore.getConfig().WEB_TAGLINE.get(),
                 SvgCore.getConfig().VC_TIMEOUT.get(),
                 SvgCore.getConfig().WEB_DEFAULT_THEME.get(),
-                GeyserHook.getFloodgateUsernamePrefix()
+                GeyserHook.getFloodgateUsernamePrefix(),
+                SvgCore.getConfig().AUTH_TYPE.get()
         ));
 
         byte[] body = json.toString().getBytes(StandardCharsets.UTF_8);

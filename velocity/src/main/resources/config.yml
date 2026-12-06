@@ -25,6 +25,14 @@ proxy:
     auth-fail-duration: 3
     auth-lock-duration: 8
 
+    # password (default): browsers log in with the password set by /svg pswd.
+    # token: players run /svg token in game for a one-time code; the browser trades it for a saved login.
+    # Only one method is active at a time.
+    auth-type: password
+
+    # Days a saved browser login stays valid in token mode.
+    token-lifetime-days: 7
+
 # Map Velocity server names (velocity.toml) → backend SVG WebSocket URLs.
 # Use a real host/IP reachable FROM the Velocity process (never 0.0.0.0).
 clients:

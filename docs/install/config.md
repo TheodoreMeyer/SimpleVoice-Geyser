@@ -183,11 +183,15 @@ The new password applies the next time the group is created. A group that alread
 
 The options are under `server.security`.
 
-| Option               | Default | What it does                      |
-|----------------------|---------|-----------------------------------|
-| `max-auth-failures`  | `5`     | Wrong logins before a lockout     |
-| `auth-fail-duration` | `3`     | Minutes in which they are counted |
-| `auth-lock-duration` | `8`     | Minutes a lockout lasts           |
+| Option                | Default    | What it does                                                    |
+|-----------------------|------------|-----------------------------------------------------------------|
+| `auth-type`           | `password` | `password` or `token`. Only one is active, see below            |
+| `token-lifetime-days` | `7`        | Days a saved browser login stays valid in `token` mode          |
+| `max-auth-failures`   | `5`        | Wrong logins before a lockout                                   |
+| `auth-fail-duration`  | `3`        | Minutes in which they are counted                               |
+| `auth-lock-duration`  | `8`        | Minutes a lockout lasts                                         |
+
+With `auth-type: password`, players set a password with `/svg pswd` and type it on the web page. With `auth-type: token`, players run `/svg token` in game, type the six-digit code on the web page once, and the browser keeps them signed in. Changing `auth-type` applies after `/svg reload`; players who are already connected stay connected. Passwords set earlier are kept but ignored while `token` is active.
 
 With the defaults, 5 wrong logins within 3 minutes lock the player out for 8 minutes. See [Security]({% project_link install/security %}).
 
@@ -253,6 +257,8 @@ server:
   context-path: /
 
   security:
+    auth-type: password
+    token-lifetime-days: 7
     max-auth-failures: 5
     auth-fail-duration: 3
     auth-lock-duration: 8

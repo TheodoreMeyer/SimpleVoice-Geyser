@@ -105,6 +105,18 @@ server:
   # Context path for hosting SVG web UI behind proxies/subpaths.
   context-path: /
 
+  security:
+
+    # default: password
+    # password: browsers log in with the password set by /svg pswd.
+    # token: players run /svg token in game for a one-time code; the browser trades it for a saved login.
+    # Only one method is active at a time.
+    auth-type: password
+
+    # default: 7
+    # Days a saved browser login stays valid in token mode.
+    token-lifetime-days: 7
+
 proxy:
 
   # Set true when this server is running behind the SVG Velocity proxy.

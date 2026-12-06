@@ -3,6 +3,7 @@ import {readFile} from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 import {SvgAudio} from "../../../web/js/audio/audio.js";
+import {SvgLang} from "../../../web/js/utils/lang.js";
 import {SvgWebSocket} from "../../../web/js/websocket.js";
 import {
     isBackendTransferStatus,
@@ -18,13 +19,20 @@ function deferred() {
 }
 
 async function opusFixture(t) {
-    const globals = ["WebSocket", "window", "location", "AudioEncoder", "AudioData"];
+    const globals = ["WebSocket", "window", "location", "AudioEncoder", "AudioData", "fetch"];
     const originals = globals.map(key => Object.getOwnPropertyDescriptor(globalThis, key));
     let clock = 0, micHandler, txEnabled;
+    let loginResult = {ok: true, ticket: "ticket.sig"};
+    const fetchCalls = [];
     class Socket {
         static OPEN = 1;
         static latest;
-        constructor() { this.readyState = 0; this.bufferedAmount = 0; this.sent = []; Socket.latest = this; }
+        static count = 0;
+        constructor(url, protocols) {
+            this.url = url; this.protocols = protocols;
+            this.readyState = 0; this.bufferedAmount = 0; this.sent = [];
+            Socket.latest = this; Socket.count++;
+        }
         send(value) { this.sent.push(value); }
         close() { this.readyState = 3; }
     }
@@ -52,6 +60,14 @@ async function opusFixture(t) {
         close() { this.state = "closed"; }
     }
     globalThis.WebSocket = Socket;
+    globalThis.fetch = async (url, init) => {
+        fetchCalls.push({url, init});
+        return {json: async () => loginResult};
+    };
+    const socketCreated = async previous => {
+        for (let i = 0; i < 50 && Socket.latest === previous; i++) await Promise.resolve();
+        assert.notEqual(Socket.latest, previous);
+    };
     globalThis.window = {location: {href: "https://localhost/"}, isSecureContext: true};
     globalThis.location = {protocol: "https:"};
     globalThis.AudioEncoder = Encoder;
@@ -72,8 +88,10 @@ async function opusFixture(t) {
         });
     });
     client.initWebSocket();
-    const open = () => {
+    const open = async () => {
+        const previous = Socket.latest;
         client.connect("test-player", "test-password", () => {});
+        await socketCreated(previous);
         const socket = Socket.latest;
         socket.readyState = Socket.OPEN;
         socket.onopen();
@@ -81,12 +99,15 @@ async function opusFixture(t) {
         return socket;
     };
     const ack = () => Socket.latest.onmessage({data: JSON.stringify({type: "capabilities_ack"})});
-    open();
+    await open();
     await ack("opus");
     return {
-        client, ack, open,
+        client, ack, open, fetchCalls,
+        setLogin: value => { loginResult = value; },
+        socketCount: () => Socket.count,
         message: data => Socket.latest.onmessage({data: JSON.stringify(data)}),
-        reconnect: () => {
+        reconnect: async () => {
+            const previous = Socket.latest;
             let retry;
             const originalTimer = globalThis.setTimeout;
             try {
@@ -98,6 +119,7 @@ async function opusFixture(t) {
             }
             assert.equal(typeof retry, "function");
             retry();
+            await socketCreated(previous);
             Socket.latest.readyState = Socket.OPEN;
             Socket.latest.onopen();
         },
@@ -122,7 +144,7 @@ test("automatic reconnect waits for capabilities acknowledgement before resuming
             await f.ack();
             f.frame(1000000);
             assert.equal(f.packets().length, 1);
-            f.reconnect();
+            await f.reconnect();
             assert.equal(f.enabled(), false);
             f.frame(2000000);
             assert.equal(f.packets().length, 0);
@@ -138,7 +160,66 @@ test("automatic reconnect waits for capabilities acknowledgement before resuming
             f.frame(2040000);
             assert.equal(f.packets().length, 1);
             assert.ok(statuses >= 4);
-            assert.equal(JSON.parse(f.socket.sent[0]).username, "test-player");
+            assert.deepEqual(f.socket.protocols, ["svg", "ticket.sig"]);
+            assert.equal(f.socket.sent.some(value => typeof value === "string" && JSON.parse(value).type === "join"), false);
+            const login = f.fetchCalls.at(-1);
+            assert.ok(login.url.endsWith("/auth"));
+            assert.equal(JSON.parse(login.init.body).username, "test-player");
+            assert.equal(JSON.parse(login.init.body).clientType.type, "Web");
+});
+
+test("a rejected login is fatal, shows the server message and never opens a socket", async t => {
+    const f = await opusFixture(t);
+    const messages = [];
+    f.client.addEventListener("message", data => messages.push(data), true);
+    f.setLogin({ok: false, message: "Access Denied: Invalid username or password."});
+    const before = f.socketCount();
+    f.client.connect("test-player", "wrong", () => {});
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+    assert.equal(f.socketCount(), before);
+    assert.equal(f.client.fatalAuthError, true);
+    assert.equal(f.client.reOpen, false);
+    assert.equal(messages.at(-1).msg, "access denied: invalid username or password.");
+});
+
+test("token mode trades a code for a saved login, reconnects with the token and forgets a rejected one", async t => {
+    const f = await opusFixture(t);
+    const store = new Map();
+    const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        writable: true,
+        value: {getItem: key => store.get(key) ?? null, setItem: (key, v) => store.set(key, v), removeItem: key => store.delete(key)}
+    });
+    SvgLang.webBranding.authType = "token";
+    t.after(() => {
+        SvgLang.webBranding.authType = "password";
+        if (original) Object.defineProperty(globalThis, "localStorage", original);
+        else delete globalThis.localStorage;
+    });
+    const settle = async () => { for (let i = 0; i < 50; i++) await Promise.resolve(); };
+    const lastBody = () => JSON.parse(f.fetchCalls.at(-1).init.body);
+
+    f.setLogin({ok: true, ticket: "ticket.sig", token: "saved-token"});
+    f.client.connect("test-player", "123456", () => {});
+    await settle();
+    assert.equal(lastBody().code, "123456");
+    assert.equal(lastBody().password, undefined);
+    assert.equal(lastBody().token, undefined);
+    assert.equal(JSON.parse(store.get("svg.savedLogin")).token, "saved-token");
+    assert.equal(f.client.lastCredentials.password, "");
+
+    f.setLogin({ok: true, ticket: "ticket.sig"});
+    await f.reconnect();
+    assert.equal(lastBody().token, "saved-token");
+    assert.equal(lastBody().code, undefined);
+
+    f.setLogin({ok: false, message: "Access Denied"});
+    f.client.connect("test-player", "", () => {});
+    await settle();
+    assert.equal(lastBody().token, "saved-token");
+    assert.equal(store.has("svg.savedLogin"), false);
+    assert.equal(f.client.fatalAuthError, true);
 });
 
 test("obsolete capability probes and acknowledgements cannot alter a replacement encoder", async t => {
@@ -160,7 +241,7 @@ test("obsolete capability probes and acknowledgements cannot alter a replacement
                 const oldOperation = operation === "ack" ? f.ack("opus") : f.message(connected);
                 for (let i = 0; i < 20 && !entered; i++) await Promise.resolve();
                 assert.equal(entered, true);
-                f.reconnect();
+                await f.reconnect();
                 encoderClass.isConfigSupported = originalSupport;
                 await f.message(connected);
                 await f.ack("opus");
@@ -255,12 +336,12 @@ test("Opus metadata belongs to its encoder across transfer, reconnect, and close
             await f.socket.onmessage({data: JSON.stringify({type: "status", message: "Changing server"})});
             await f.socket.onmessage({data: JSON.stringify({type: "status", message: "Connected as test-player"})});
         } else if (transition === "reconnect") {
-            f.open();
+            await f.open();
         } else if (transition === "close") {
             const closing = f.socket;
             f.client.disconnect();
             closing.onclose({code: 1000, reason: "test shutdown"});
-            f.open();
+            await f.open();
         }
         await f.ack();
         const current = f.client.micEncoder;
@@ -572,7 +653,8 @@ test("mic TX waits for capabilities acknowledgement and never falls back from Op
         window: globalThis.window,
         location: globalThis.location,
         AudioEncoder: globalThis.AudioEncoder,
-        AudioData: globalThis.AudioData
+        AudioData: globalThis.AudioData,
+        fetch: globalThis.fetch
     };
     class FakeWebSocket {
         static OPEN = 1;
@@ -589,6 +671,7 @@ test("mic TX waits for capabilities acknowledgement and never falls back from Op
     }
     let txEnabled = false;
     globalThis.WebSocket = FakeWebSocket;
+    globalThis.fetch = async () => ({json: async () => ({ok: true, ticket: "ticket.sig"})});
     globalThis.window = {href: "https://localhost/", location: {href: "https://localhost/"}, isSecureContext: true};
     globalThis.location = {protocol: "https:"};
 
@@ -601,6 +684,7 @@ test("mic TX waits for capabilities acknowledgement and never falls back from Op
         };
         const client = new SvgWebSocket(controller);
         client.connect("player", "secret", () => {});
+        for (let i = 0; i < 50 && !FakeWebSocket.latest; i++) await Promise.resolve();
         const socket = FakeWebSocket.latest;
         socket.readyState = FakeWebSocket.OPEN;
         socket.onopen();

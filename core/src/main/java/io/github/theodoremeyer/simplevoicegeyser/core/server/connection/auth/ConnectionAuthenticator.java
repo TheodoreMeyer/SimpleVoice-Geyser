@@ -2,13 +2,17 @@ package io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth;
 
 import de.maxhenkel.voicechat.api.VoicechatConnection;
 import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthRateLimiter;
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthTokens;
 import io.github.theodoremeyer.simplevoicegeyser.common.auth.ProxyAuthToken;
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 import io.github.theodoremeyer.simplevoicegeyser.core.api.sender.SvgPlayer;
 import io.github.theodoremeyer.simplevoicegeyser.core.data.PlayerVcPswd;
 import io.github.theodoremeyer.simplevoicegeyser.core.geyser.GeyserHook;
 
+import java.io.File;
+import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -33,6 +37,15 @@ public final class ConnectionAuthenticator {
      */
     private final AuthRateLimiter authRateLimiter;
 
+    private static final Duration TICKET_TTL = Duration.ofSeconds(60);
+
+    private final String ticketKey = randomTicketKey();
+
+    private final AuthTokens tokens = new AuthTokens(
+            new File(SvgCore.getPlatform().getDataFolder(), "auth-tokens.json"),
+            () -> Duration.ofDays(Math.max(1, SvgCore.getConfig().AUTH_TOKEN_LIFETIME_DAYS.get()))
+    );
+
     /**
      * Creates the authenticator.
      */
@@ -45,207 +58,158 @@ public final class ConnectionAuthenticator {
         );
     }
 
-    /**
-     * Attempts to authenticate a websocket client.
-     * <p>
-     * This method NEVER throws user-facing auth failures.
-     * It returns structured responses instead.
-     * <p>
-     * Exceptions are reserved for unexpected server faults.
-     *
-     * @param username username
-     * @param password password
-     * @return auth response ({@link AuthResponse#success}, {@link AuthResponse#pending}, or failure)
-     */
-    public AuthResponse authenticate(
-            String username,
-            String password
-    ) {
-        return authenticate(username, password, null);
+    public record Login(AuthResponse auth, String username, String token) {
+        private static Login failure(String message) {
+            return new Login(AuthResponse.failure(message), null, null);
+        }
     }
 
-    /**
-     * Attempts to authenticate a websocket client.
-     *
-     * @param username username
-     * @param password password
-     * @param proxyToken optional proxy-auth token
-     * @return auth response
-     */
-    public AuthResponse authenticate(
-            String username,
-            String password,
-            String proxyToken
-    ) {
+    public boolean isTokenMode() {
+        return "token".equalsIgnoreCase(SvgCore.getConfig().AUTH_TYPE.get());
+    }
 
+    public AuthTokens tokens() {
+        return tokens;
+    }
+
+    public Login login(String username, String password, String code, String token) {
         try {
-
             username = normalizeUsername(username);
-
             if (username.isEmpty()) {
-
-                return AuthResponse.failure(
-                        "Username required."
-                );
+                return Login.failure("Username required.");
             }
 
             String authKey = username.toLowerCase(Locale.ROOT);
-
-            if (proxyToken != null && !proxyToken.isBlank()) {
-                if (!isProxyTokenAuthenticationConfigured()) {
-                    return AuthResponse.failure(
-                            "Proxy authentication is disabled or not configured."
-                    );
-                }
-
-                AuthResponse proxyAuth = authenticateProxy(username, proxyToken);
-
-                if (!proxyAuth.success()) {
-                    return proxyAuth;
-                }
-
-                authRateLimiter.reset(authKey);
-                return proxyAuth;
+            if (!authRateLimiter.allow(authKey)) {
+                return Login.failure(isTokenMode()
+                        ? "Too many failed login attempts. Try again later."
+                        : "Too many failed login attempts. Reset your password in-game with /svg pswd [password].");
             }
 
-            if (!authRateLimiter.allow(authKey)) {
-
-                return AuthResponse.failure(
-                        "Too many failed login attempts. " +
-                                "Reset your password in-game with /svg pswd [password]."
-                );
+            if (isTokenMode()) {
+                return tokenLogin(username, authKey, code, token);
             }
 
             PlayerVcPswd passwordManager = SvgCore.getPasswordManager();
             UUID uuid = passwordManager.getUUID(username);
-
-            // Generic auth failure response
-            if (uuid == null ||
-                    !passwordManager.isPasswordSet(username) ||
-                    !passwordManager.validatePassword(
-                            username,
-                            password
-                    )) {
-
+            if (uuid == null
+                    || !passwordManager.isPasswordSet(username)
+                    || !passwordManager.validatePassword(username, password)) {
                 authRateLimiter.recordFailure(authKey);
-
-                return AuthResponse.failure(
-                        "Access Denied: Invalid username or password."
-                );
+                return Login.failure("Access Denied: Invalid username or password.");
             }
 
-            AuthResponse bedrockResult =
-                    validateBedrock(uuid, authKey);
+            authRateLimiter.reset(authKey);
+            return new Login(AuthResponse.pending(uuid), username, null);
+        } catch (Exception e) {
+            SvgCore.getLogger().error("Authenticator: Unexpected authentication failure", e);
+            return Login.failure("Internal server error.");
+        }
+    }
 
+    private Login tokenLogin(String username, String authKey, String code, String token) {
+        AuthTokens.Session session = null;
+        AuthTokens.Issued issued = null;
+        if (token != null && !token.isEmpty()) {
+            session = tokens.validate(username, token);
+        } else if (code != null && !code.isEmpty()) {
+            issued = tokens.redeemCode(username, code.trim());
+        }
+
+        if (session == null && issued == null) {
+            authRateLimiter.recordFailure(authKey);
+            return Login.failure("Access Denied: Invalid or expired login. Run /svg token in game to get a new code.");
+        }
+
+        authRateLimiter.reset(authKey);
+        return session != null
+                ? new Login(AuthResponse.pending(session.uuid()), session.username(), null)
+                : new Login(AuthResponse.pending(issued.uuid()), issued.username(), issued.token());
+    }
+
+    public AuthResponse admit(UUID uuid, String username, boolean proxied) {
+        try {
+            AuthResponse bedrockResult = validateBedrock(uuid);
             if (!bedrockResult.success()) {
                 return bedrockResult;
             }
 
-            SvgPlayer player =
-                    SvgCore.getPlayerManager()
-                            .getPlayer(uuid);
+            SvgPlayer player = SvgCore.getPlayerManager().getPlayer(uuid);
+
+            if (player == null && proxied) {
+                return AuthResponse.failure("Timeout: You didn’t join the server in time.");
+            }
 
             if (player == null) {
                 // Floodgate / linked accounts: password UUID can lag behind the online UUID.
                 // Only remap when Floodgate/Bedrock identity is involved — never for arbitrary
                 // Java name matches (Steve password must not bind to online .Steve).
                 SvgPlayer byName = SvgCore.getPlayerManager().findOnlineByUsername(username);
-                if (byName != null) {
-                    UUID onlineUuid = byName.getUniqueId();
-                    if (!onlineUuid.equals(uuid)) {
-                        boolean floodgateRelated = GeyserHook.isFloodgatePlayer(onlineUuid)
-                                || GeyserHook.isFloodgatePlayer(uuid);
-                        if (!floodgateRelated) {
-                            return AuthResponse.pending(uuid);
-                        }
-                        SvgCore.getLogger().warning(
-                                "[Authenticator] Account UUID " + uuid
-                                        + " does not match online Floodgate player " + byName.getName()
-                                        + " (" + onlineUuid + "). Using online UUID. "
-                                        + "Re-run /svg pswd in-game to refresh the account."
-                        );
-                        uuid = onlineUuid;
-                    }
-                    player = byName;
-                } else {
-                    // Credentials OK — JoinPacket will wait up to client.vctimeout.
+                if (byName == null) {
                     return AuthResponse.pending(uuid);
                 }
+                UUID onlineUuid = byName.getUniqueId();
+                if (!onlineUuid.equals(uuid)) {
+                    boolean floodgateRelated = GeyserHook.isFloodgatePlayer(onlineUuid)
+                            || GeyserHook.isFloodgatePlayer(uuid);
+                    if (!floodgateRelated) {
+                        return AuthResponse.pending(uuid);
+                    }
+                    SvgCore.getLogger().warning(
+                            "[Authenticator] Account UUID " + uuid
+                                    + " does not match online Floodgate player " + byName.getName()
+                                    + " (" + onlineUuid + "). Using online UUID. "
+                                    + "Re-run /svg pswd in-game to refresh the account."
+                    );
+                    uuid = onlineUuid;
+                }
+                player = byName;
             }
 
-            AuthResponse permissionResult =
-                    validatePermissions(player);
-
+            AuthResponse permissionResult = validatePermissions(player);
             if (!permissionResult.success()) {
                 return permissionResult;
             }
 
-            AuthResponse voiceChatResult =
-                    validateVoiceChat(uuid);
-
+            AuthResponse voiceChatResult = validateVoiceChat(uuid);
             if (!voiceChatResult.success()) {
-                // SVC not attached yet: wait instead of hard-failing immediately.
                 if ("pending".equals(voiceChatResult.message())) {
                     return AuthResponse.pending(uuid);
                 }
                 return voiceChatResult;
             }
 
-            authRateLimiter.reset(authKey);
-
-            return AuthResponse.success(
-                    uuid,
-                    player
-            );
-
+            return AuthResponse.success(uuid, player);
         } catch (Exception e) {
-
             SvgCore.getLogger().error("Authenticator: Unexpected authentication failure", e);
-
-            return AuthResponse.failure(
-                    "Internal server error."
-            );
+            return AuthResponse.failure("Internal server error.");
         }
     }
 
-    private AuthResponse authenticateProxy(String username, String proxyToken) {
-        String secret = SvgCore.getConfig().PROXY_SHARED_SECRET.get();
-        ProxyAuthToken.Claims claims = ProxyAuthToken.validate(proxyToken, secret);
-        if (claims == null) {
-            return AuthResponse.failure("Proxy authentication failed.");
-        }
+    public record Redeemed(ProxyAuthToken.Claims claims, boolean proxied) {}
 
-        if (!claims.username().equalsIgnoreCase(username)) {
-            return AuthResponse.failure("Proxy authentication failed.");
-        }
+    public String issueTicket(UUID uuid, String username,
+                              String clientType, String clientVersion, String clientBuild) {
+        return ProxyAuthToken.create(uuid, username, ticketKey, TICKET_TTL,
+                clientType, clientVersion, clientBuild);
+    }
 
-        SvgPlayer player = SvgCore.getPlayerManager().getPlayer(claims.uuid());
-        if (player == null) {
-            return AuthResponse.failure("Timeout: You didn’t join the server in time.");
+    public Redeemed redeemTicket(String ticket) {
+        ProxyAuthToken.Claims claims = ProxyAuthToken.validate(ticket, ticketKey);
+        if (claims != null) {
+            return new Redeemed(claims, false);
         }
-
-        AuthResponse bedrockResult = validateBedrock(claims.uuid(), username.toLowerCase(Locale.ROOT));
-        if (!bedrockResult.success()) {
-            return bedrockResult;
+        if (!isProxyTokenAuthenticationConfigured()) {
+            return null;
         }
-
-        AuthResponse permissionResult = validatePermissions(player);
-        if (!permissionResult.success()) {
-            return permissionResult;
-        }
-
-        AuthResponse voiceChatResult = validateVoiceChat(claims.uuid());
-        if (!voiceChatResult.success()) {
-            return voiceChatResult;
-        }
-
-        return AuthResponse.success(claims.uuid(), player);
+        claims = ProxyAuthToken.validate(ticket, SvgCore.getConfig().PROXY_SHARED_SECRET.get());
+        return claims == null ? null : new Redeemed(claims, true);
     }
 
     /**
      * Checks whether proxy token authentication is enabled and configured.
      *
-     * @return true if proxy token authentication may be attempted
+     * @return true if proxy tickets may be redeemed
      */
     private boolean isProxyTokenAuthenticationConfigured() {
         if (!SvgCore.getConfig().PROXY_ENABLED.get()) {
@@ -258,28 +222,12 @@ public final class ConnectionAuthenticator {
     }
 
     /**
-     * Marks a successful completed join (after pending wait) for rate-limit reset.
-     *
-     * @param username username
-     */
-    public void markJoinSuccess(String username) {
-        if (username == null) {
-            return;
-        }
-        authRateLimiter.reset(username.toLowerCase(Locale.ROOT));
-    }
-
-    /**
      * Validates geyser/bedrock restrictions.
      *
      * @param uuid player uuid
-     * @param authKey auth key
      * @return auth response
      */
-    private AuthResponse validateBedrock(
-            UUID uuid,
-            String authKey
-    ) {
+    private AuthResponse validateBedrock(UUID uuid) {
 
         Boolean bedrock =
                 GeyserHook.isBedrock(uuid);
@@ -302,9 +250,6 @@ public final class ConnectionAuthenticator {
         }
 
         if (!bedrock && requireBedrock) {
-
-            authRateLimiter.recordFailure(authKey);
-
             return AuthResponse.failure(
                     "Access Denied: " + "You must be a Bedrock player to join!"
             );
@@ -381,6 +326,12 @@ public final class ConnectionAuthenticator {
             return;
         }
         authRateLimiter.reset(username.toLowerCase(Locale.ROOT));
+    }
+
+    private static String randomTicketKey() {
+        byte[] bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     /**

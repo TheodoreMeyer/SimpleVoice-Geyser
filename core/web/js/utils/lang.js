@@ -25,6 +25,8 @@ export class SvgLang {
             "joinLabel": "Join Simple Voice Chat",
             "usernameInput": "Username",
             "passwordInput": "Password",
+            "codeInput": "Login code",
+            "codePlaceholder": "Empty = use this browser's saved login",
             "micSelect": "Select Microphone",
             "speakSelect": "Select Speaker",
             "micLoad": "Loading Microphones...",
@@ -124,6 +126,8 @@ export class SvgLang {
             "joinLabel": "Dołącz do Simple Voice Chat",
             "usernameInput": "Nazwa użytkownika",
             "passwordInput": "Hasło",
+            "codeInput": "Kod logowania",
+            "codePlaceholder": "Puste = zapisane logowanie tej przeglądarki",
             "micSelect": "Wybierz mikrofon",
             "speakSelect": "Wybierz głośnik",
             "micLoad": "Ładowanie mikrofonów...",
@@ -223,6 +227,8 @@ export class SvgLang {
             "joinLabel": "Unisciti a Simple Voice Chat",
             "usernameInput": "Nome utente",
             "passwordInput": "Password",
+            "codeInput": "Codice di accesso",
+            "codePlaceholder": "Vuoto = accesso salvato in questo browser",
             "micSelect": "Seleziona microfono",
             "speakSelect": "Seleziona altoparlante",
             "micLoad": "Caricamento microfoni...",
@@ -322,6 +328,8 @@ export class SvgLang {
             "joinLabel": "Unirse Simple Voice Chat",
             "usernameInput": "Nombre de Usuario",
             "passwordInput": "Contraseña",
+            "codeInput": "Código de acceso",
+            "codePlaceholder": "Vacío = usar el acceso guardado en este navegador",
             "micSelect": "Elegir Micrófono",
             "speakSelect": "Elegir Altavoces",
             "micLoad": "Cargando micrófonos...",
@@ -421,6 +429,8 @@ export class SvgLang {
             "joinLabel": "Deelnemen aan Simple Voice Chat",
             "usernameInput": "Gebruikersnaam",
             "passwordInput": "Wachtwoord",
+            "codeInput": "Inlogcode",
+            "codePlaceholder": "Leeg = opgeslagen login van deze browser",
             "micSelect": "Selecteer microfoon",
             "speakSelect": "Selecteer luidspreker",
             "micLoad": "Microfoons laden...",
@@ -683,7 +693,8 @@ export class SvgLang {
         tagline: "",
         joinTimeoutSeconds: 60,
         defaultTheme: "light",
-        floodgateUsernamePrefix: "."
+        floodgateUsernamePrefix: ".",
+        authType: "password"
     };
 
     static #jsElementMap = new Map();
@@ -722,6 +733,7 @@ export class SvgLang {
             if (typeof data.floodgateUsernamePrefix === "string") {
                 SvgLang.webBranding.floodgateUsernamePrefix = data.floodgateUsernamePrefix;
             }
+            SvgLang.webBranding.authType = data.authType === "token" ? "token" : "password";
         } catch (error) {
             Logger.debug("Web config fetch failed; using defaults.");
         }

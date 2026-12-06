@@ -17,7 +17,11 @@
     "transfer-timeout-seconds": 60,
     "join-timeout-seconds": 60,
     "shared_secret": "GENERATED_ON_FIRST_START",
-    "token-ttl-seconds": 120
+    "token-ttl-seconds": 120,
+    "security": {
+      "auth-type": "password",
+      "token-lifetime-days": 7
+    }
   },
   "web": {
     "default-language": "en",

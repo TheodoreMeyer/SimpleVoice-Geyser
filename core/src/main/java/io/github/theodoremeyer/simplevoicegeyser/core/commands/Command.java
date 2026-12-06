@@ -36,6 +36,7 @@ public final class Command {
         this.formHandler = GeyserHook.getFormHandler();
 
         register(new PswdCommand());
+        register(new TokenCommand());
         register(new CreateGroupCommand(groupManager));
         register(new JoinGroupCommand(groupManager));
         register(new LeaveGroupCommand(groupManager));

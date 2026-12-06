@@ -80,6 +80,15 @@ public class SvgCommand implements CommandExecutor, TabCompleter {
                 }
             }
 
+            case "token" -> {
+                if (args.length >= 2) {
+                    out.put("action", args[1]);
+                }
+                if (args.length >= 3) {
+                    out.put("target", args[2]);
+                }
+            }
+
             case "jgroup" -> {
                 if (args.length >= 2) {
                     out.put("name", args[1]);
@@ -147,7 +156,7 @@ public class SvgCommand implements CommandExecutor, TabCompleter {
     }
 
     private List<String> suggestSubcommands(String input, CommandSender sender) {
-        List<String> suggestions = new ArrayList<>(filter(input, List.of("help", "lgroup", "pswd", "jgroup", "cgroup")));
+        List<String> suggestions = new ArrayList<>(filter(input, List.of("help", "lgroup", "pswd", "token", "jgroup", "cgroup")));
         if (sender.hasPermission("svg.admin")) {
             suggestions.addAll(filter(input, List.of("checkUpdate", "reload")));
         }
