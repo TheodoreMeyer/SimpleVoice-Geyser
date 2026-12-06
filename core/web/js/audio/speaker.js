@@ -29,13 +29,13 @@ class SpeakerProcessor extends AudioWorkletProcessor {
                 }
 
                 if (packet instanceof Float32Array) {
-                    this.enqueueMono("legacy", packet);
+                    this.enqueueMono("unknown", packet);
                     return;
                 }
 
                 const input = packet.samples;
                 const channels = packet.channels === 2 ? 2 : 1;
-                const senderId = String(packet.senderId || "legacy");
+                const senderId = String(packet.senderId || "unknown");
                 if (!(input instanceof Float32Array)) {
                     return;
                 }

@@ -19,8 +19,9 @@ client:
   useEmoteForSVG: true
 
   # default: true
-  # When true, Svg-App must send clientType.serverVersion equal to this plugin version.
-  # When false, the same major.minor is accepted (any patch) as a temporary escape hatch.
+  # When true, clients must target this exact major.minor.patch release.
+  # When false, clients targeting the same major.minor line are accepted.
+  # Git build hashes identify builds but are not required to match.
   require-latest: true
 
   web:
@@ -103,22 +104,6 @@ server:
   # default: /
   # Context path for hosting SVG web UI behind proxies/subpaths.
   context-path: /
-
-  audio:
-
-    # default: auto
-    # Audio transport preference: auto | legacy | svg-v2
-    transport-mode: auto
-
-    # default: true
-    # During migration, fallback to legacy transport for incompatible clients.
-    allow-legacy-fallback: true
-
-    mic:
-      # default: true
-      # Allow PCM microphone uploads for older clients, including SVG-App 1.0.2.
-      # Set false to require an Opus-capable microphone client, independently of receive mode.
-      allowLegacy: true
 
 proxy:
 

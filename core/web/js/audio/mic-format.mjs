@@ -1,22 +1,11 @@
-export const PCM_MIC_FORMAT = "pcm16le";
 export const OPUS_MIC_FORMAT = "opus";
 export const MIC_OPUS_ENCODER_CONFIG = Object.freeze({
-    codec: "opus",
+    codec: OPUS_MIC_FORMAT,
     sampleRate: 48000,
     numberOfChannels: 1,
     bitrate: 32000,
-    opus: Object.freeze({format: "opus", frameDuration: 20000})
+    opus: Object.freeze({format: OPUS_MIC_FORMAT, frameDuration: 20000})
 });
-
-export function micFormatFromAck(format) {
-    return format === OPUS_MIC_FORMAT ? OPUS_MIC_FORMAT : PCM_MIC_FORMAT;
-}
-
-export function micFormatsForEncoder(sampleRate, opusEncoderSupported) {
-    return sampleRate === 48000 && opusEncoderSupported
-        ? [OPUS_MIC_FORMAT, PCM_MIC_FORMAT]
-        : [PCM_MIC_FORMAT];
-}
 
 export function isMicFrameFresh(captureTimestamp, currentTimestamp, maxAgeMs) {
     const ageMs = (currentTimestamp - captureTimestamp) / 1000;

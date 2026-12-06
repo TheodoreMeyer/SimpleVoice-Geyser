@@ -2,12 +2,11 @@ package io.github.theodoremeyer.simplevoicegeyser.core.server.servlets;
 
 import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
-import io.github.theodoremeyer.simplevoicegeyser.core.audio.AudioSessionNegotiation;
-import io.github.theodoremeyer.simplevoicegeyser.core.audio.AudioTransportMode;
 import io.github.theodoremeyer.simplevoicegeyser.core.audio.MicAudioFormat;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.SvgConnection;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth.ConnectionAuthenticator;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.packets.PacketHandler;
+import io.github.theodoremeyer.simplevoicegeyser.core.session.SessionNegotiation;
 import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.api.annotations.*;
 import org.json.JSONObject;
@@ -36,14 +35,13 @@ public final class JettyWebSocket {
     private long binaryByteCount = 0;
     private long controlMessageCount = 0;
     private long joinAttemptCount = 0;
-    private long capabilityMessageCount = 0;
-    private AudioSessionNegotiation audioNegotiation;
+    private SessionNegotiation sessionNegotiation;
 
     /** Jetty endpoint constructor. */
     public JettyWebSocket() {}
 
     /**
-     * Initializes idle timeout and audio negotiation for a new session.
+     * Initializes idle timeout for a new session.
      *
      * @param session new Jetty websocket session
      */
@@ -51,11 +49,6 @@ public final class JettyWebSocket {
     public void onConnect(Session session) {
         this.session = session;
         session.setIdleTimeout(Duration.ofMinutes(SvgCore.getConfig().IDLE_TIMEOUT.get()));
-        AudioTransportMode preference = AudioTransportMode.fromConfig(SvgCore.getConfig());
-        boolean allowLegacyFallback = Boolean.TRUE.equals(SvgCore.getConfig().AUDIO_ALLOW_LEGACY_FALLBACK.get());
-
-        this.audioNegotiation = new AudioSessionNegotiation(preference, allowLegacyFallback,
-                Boolean.TRUE.equals(SvgCore.getConfig().AUDIO_MIC_ALLOW_LEGACY.get()));
         SvgCore.getLogger().info("[Websocket] WebSocket connected: " + session.getRemoteAddress());
         SvgCore.getLogger().debug("WebSocket: Session opened remote=" + session.getRemoteAddress());
     }
@@ -123,20 +116,13 @@ public final class JettyWebSocket {
         }
 
         if (connection.getAudioSender() != null) {
-            MicAudioFormat format = audioNegotiation == null
-                    ? MicAudioFormat.PCM16LE
-                    : audioNegotiation.getSelectedMicFormat();
-            if (!format.acceptsPacketLength(length)) {
-                SvgCore.getLogger().debug("WebSocket: Dropping malformed " + format.protocolName()
+            if (!MicAudioFormat.OPUS.acceptsPacketLength(length)) {
+                SvgCore.getLogger().debug("WebSocket: Dropping malformed opus"
                         + " microphone frame bytes=" + length);
                 return;
             }
             byte[] packet = Arrays.copyOfRange(buffer, offset, offset + length);
-            if (format == MicAudioFormat.OPUS) {
-                connection.getAudioSender().sendEncodedOpus(packet);
-            } else {
-                connection.getAudioSender().sendPcm16le(packet);
-            }
+            connection.getAudioSender().sendEncodedOpus(packet);
         } else {
             SvgCore.getLogger().debug("WebSocket: audioSender is null for uuid=" + connection.getUuid() + ", dropping binary frame");
         }
@@ -156,7 +142,7 @@ public final class JettyWebSocket {
                         + " authenticated=" + (connection != null && connection.isAuthenticated())
                         + " controlMessages=" + controlMessageCount
                         + " binaryFrames=" + binaryFrameCount
-                        + " transport=" + (audioNegotiation == null ? "n/a" : audioNegotiation.summary())
+                        + " capabilities=" + (sessionNegotiation == null ? "n/a" : sessionNegotiation.getCapabilities())
         );
 
         if (pendingJoinUuid != null) {
@@ -311,20 +297,20 @@ public final class JettyWebSocket {
     }
 
     /**
-     * Rejects non-Opus microphone frames when the server disallows legacy PCM.
+     * Rejects microphone frames until the required Opus capabilities are reported.
      *
      * @return {@code true} when binary mic data may be accepted
      */
     public boolean enforceMicFormatPolicy() {
-        boolean allowed = audioNegotiation == null
-                ? Boolean.TRUE.equals(SvgCore.getConfig().AUDIO_MIC_ALLOW_LEGACY.get())
-                : audioNegotiation.isMicFormatAllowed();
+        boolean allowed = sessionNegotiation != null
+                && sessionNegotiation.supports("opus-mic")
+                && sessionNegotiation.supports("opus-decode");
         if (allowed) {
             return true;
         }
         if (session != null && session.isOpen()) {
             sendRaw(ConnectionStates.MessageType.ERROR,
-                    "This server requires Opus microphone audio. Use an Opus-capable client.", true);
+                    "This client must support the current Opus audio protocol.", true);
             session.close(ConnectionStates.DisconnectCodes.FATAL_ERROR.getCode(),
                     "Opus microphone audio required");
         }
@@ -342,12 +328,12 @@ public final class JettyWebSocket {
     }
 
     /**
-     * Active audio codec / transport negotiation state.
+     * Client session information and capabilities.
      *
-     * @return negotiation state, or null before connect
+     * @return session information, or null before capabilities arrive
      */
-    public AudioSessionNegotiation getAudioNegotiation() {
-        return audioNegotiation;
+    public SessionNegotiation getSessionNegotiation() {
+        return sessionNegotiation;
     }
 
     /**
@@ -366,6 +352,9 @@ public final class JettyWebSocket {
      */
     public void setConnection(SvgConnection connection) {
         this.connection = connection;
+        if (connection != null && sessionNegotiation != null) {
+            connection.setSessionNegotiation(sessionNegotiation);
+        }
     }
 
     /**
@@ -399,21 +388,12 @@ public final class JettyWebSocket {
     }
 
     /**
-     * Increments client-capability message telemetry for this session.
+     * Stores client session information after capability validation.
      *
-     * @return updated capability message count
+     * @param sessionNegotiation client session information
      */
-    public long addCapabilityMessage() {
-        ++capabilityMessageCount;
-        return capabilityMessageCount;
-    }
-
-    /**
-     * Replaces audio negotiation (e.g. after client capability handshake).
-     *
-     * @param audioNegotiation new negotiation state
-     */
-    public void setAudioNegotiation(AudioSessionNegotiation audioNegotiation) {
-        this.audioNegotiation = audioNegotiation;
+    public void setSessionNegotiation(SessionNegotiation sessionNegotiation) {
+        this.sessionNegotiation = sessionNegotiation;
+        if (connection != null) connection.setSessionNegotiation(sessionNegotiation);
     }
 }

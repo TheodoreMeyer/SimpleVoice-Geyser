@@ -114,10 +114,6 @@ public final class SvgCore {
             int port = getConfig().PORT.get();
             String host = getConfig().BIND_ADDRESS.get();
 
-            if (Boolean.TRUE.equals(getConfig().AUDIO_ALLOW_LEGACY_FALLBACK.get())) {
-                getLogger().warning("Audio legacy fallback is enabled. This is recommended during svg-v2 transition only.");
-            }
-
             this.jettyServer = new JettyServer(host, port);
             this.jettyServer.start();
             getLogger().info("Jetty server started on port: " + port);
