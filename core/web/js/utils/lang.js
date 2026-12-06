@@ -53,7 +53,6 @@ export class SvgLang {
             "voiceChatTitle": "Voice Chat",
             "voiceChatSettingsTitle": "Voice Chat Settings",
             "showChatTimestampsLabel": "Show chat timestamps",
-            "contributorsThanks": "Made possible by these contributors",
             "settingsBtn": "Settings",
             "groupsBtn": "Groups",
             "groupsTitle": "Join or Create Group",
@@ -153,7 +152,6 @@ export class SvgLang {
             "voiceChatTitle": "Voice Chat",
             "voiceChatSettingsTitle": "Ustawienia Voice Chat",
             "showChatTimestampsLabel": "Pokazuj znaczniki czasu czatu",
-            "contributorsThanks": "Dzięki tym współtwórcom",
             "settingsBtn": "Ustawienia",
             "groupsBtn": "Grupy",
             "groupsTitle": "Dołącz lub utwórz grupę",
@@ -253,7 +251,6 @@ export class SvgLang {
             "voiceChatTitle": "Voice Chat",
             "voiceChatSettingsTitle": "Impostazioni Voice Chat",
             "showChatTimestampsLabel": "Mostra orari chat",
-            "contributorsThanks": "Reso possibile da questi contributor",
             "settingsBtn": "Impostazioni",
             "groupsBtn": "Gruppi",
             "groupsTitle": "Entra o crea gruppo",
@@ -353,7 +350,6 @@ export class SvgLang {
             "voiceChatTitle": "Voice Chat",
             "voiceChatSettingsTitle": "Ajustes de Voice Chat",
             "showChatTimestampsLabel": "Mostrar marcas de tiempo del chat",
-            "contributorsThanks": "Hecho posible por estos colaboradores",
             "settingsBtn": "Ajustes",
             "groupsBtn": "Grupos",
             "groupsTitle": "Unirse o crear grupo",
@@ -453,7 +449,6 @@ export class SvgLang {
             "voiceChatTitle": "Voice Chat",
             "voiceChatSettingsTitle": "Voice Chat-instellingen",
             "showChatTimestampsLabel": "Chat-tijdstempels tonen",
-            "contributorsThanks": "Mogelijk gemaakt door deze contributors",
             "settingsBtn": "Instellingen",
             "groupsBtn": "Groepen",
             "groupsTitle": "Groep joinen of maken",
@@ -687,7 +682,6 @@ export class SvgLang {
         serverName: "Simple Voice Chat",
         tagline: "",
         joinTimeoutSeconds: 60,
-        showContributors: true,
         defaultTheme: "light",
         floodgateUsernamePrefix: "."
     };
@@ -720,7 +714,6 @@ export class SvgLang {
                     Math.floor(Number(data.joinTimeoutSeconds))
                 );
             }
-            SvgLang.webBranding.showContributors = data.showContributors === true;
             if (typeof data.defaultTheme === "string") {
                 const theme = data.defaultTheme.trim().toLowerCase();
                 SvgLang.webBranding.defaultTheme =

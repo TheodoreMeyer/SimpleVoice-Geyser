@@ -24,15 +24,14 @@ On Fabric the folder is `config/SimpleVoice-Geyser/web/`. Edit files there to cu
 
 ## `index.html` map (where to edit)
 
-| Region | What it is |
-| ------ | ---------- |
-| Alert overlay | Transient error/info banner |
-| Join section (`.joinSec`) | Pre-connect hero, pending-join wait, username/password/devices |
-| Connected screens (`.svcScreens`) | Hub, settings, groups, create/password, volumes, mic/speaker |
-| PTT fullscreen | Full-screen push-to-talk overlay |
-| Skin sidebar | Connected player skin panel |
-| Contributors showcase | Optional reel (`client.web.show-contributors`) |
-| Footer / floating widgets | Links, language picker, bug report |
+| Region                            | What it is                                                     |
+|-----------------------------------|----------------------------------------------------------------|
+| Alert overlay                     | Transient error/info banner                                    |
+| Join section (`.joinSec`)         | Pre-connect hero, pending-join wait, username/password/devices |
+| Connected screens (`.svcScreens`) | Hub, settings, groups, create/password, volumes, mic/speaker   |
+| PTT fullscreen                    | Full-screen push-to-talk overlay                               |
+| Skin sidebar                      | Connected player skin panel                                    |
+| Footer / floating widgets         | Links, language picker, bug report                             |
 
 Screens are toggled with `data-screen="…"`. JS binds controls through `data-svg="…"`.
 

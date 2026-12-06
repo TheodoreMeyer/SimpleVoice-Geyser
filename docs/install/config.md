@@ -150,7 +150,6 @@ Served to the browser at `/svg-web-config.json`.
 | `client.web.server-name`       | `Simple Voice Chat`   | Join page title / browser title                   |
 | `client.web.tagline`           | empty                 | Optional subtitle under the server name           |
 | `client.web.default-theme`     | `light`               | Default UI theme when no preference is saved      |
-| `client.web.show-contributors` | `true`                | Show the contributors reel on the join page       |
 
 Theme preference, once chosen, is stored in the browser (`localStorage`). See [Web Override]({% project_link install/web-override %}) for editing extracted HTML/CSS/JS.
 
@@ -271,7 +270,6 @@ client:
     server-name: "Simple Voice Chat"
     tagline: ""
     default-theme: light
-    show-contributors: true
 
   join-message:
     enabled: true

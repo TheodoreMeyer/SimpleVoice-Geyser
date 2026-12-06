@@ -1,7 +1,6 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.server;
 
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
-import io.github.theodoremeyer.simplevoicegeyser.core.server.servlets.ContributorsServlet;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.servlets.JettyWebSocket;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.servlets.ResourceServlet;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.servlets.WebConfigServlet;
@@ -66,11 +65,6 @@ public final class JettyServer {
         server.setHandler(context);
 
         if (SvgCore.getConfig().PROXY_ENABLED.get()) {
-
-            if (SvgCore.getConfig().WEB_SHOW_CONTRIBUTORS.get()) {
-                // Contributors JSON for the optional join-page GitHub contributors showcase
-                context.addServlet(new ServletHolder(new ContributorsServlet()), "/svg-contributors.json");
-            }
 
             // Serve all static resources from /web
             context.addServlet(new ServletHolder(new ResourceServlet()), "/*");

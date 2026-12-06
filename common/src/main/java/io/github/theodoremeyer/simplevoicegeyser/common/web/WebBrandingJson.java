@@ -14,7 +14,6 @@ public final class WebBrandingJson {
      * @param serverName              display name for the join page
      * @param tagline                 optional subtitle
      * @param joinTimeoutSeconds      Minecraft join wait timeout
-     * @param showContributors        whether the contributors reel is enabled
      * @param defaultTheme            {@code light} or {@code dark}
      * @param floodgateUsernamePrefix Bedrock username prefix
      */
@@ -23,7 +22,6 @@ public final class WebBrandingJson {
             String serverName,
             String tagline,
             int joinTimeoutSeconds,
-            boolean showContributors,
             String defaultTheme,
             String floodgateUsernamePrefix
     ) {}
@@ -77,7 +75,6 @@ public final class WebBrandingJson {
         json.put("serverName", serverName);
         json.put("tagline", tagline);
         json.put("joinTimeoutSeconds", joinTimeoutSeconds);
-        json.put("showContributors", settings.showContributors());
         json.put("defaultTheme", defaultTheme);
         json.put("floodgateUsernamePrefix", floodgate);
         return json;

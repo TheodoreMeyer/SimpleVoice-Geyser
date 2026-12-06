@@ -29,9 +29,11 @@ This page documents version upgrade behavior and breaking changes.
 - **Web UI:** SVC-style hub / Settings / Groups / volumes; wipe `plugins/<SimpleVoice-Geyser>/web/` (or Fabric `config/.../web/`) after upgrade so HTML/JS/CSS extract cleanly, then hard-refresh (`Ctrl+F5`).
 - **Create Group** offers Isolated / Normal / Open (default Isolated). A password only locks who may join — it does not mute nearby players.
 - **Pending join:** after a valid web password, the server waits up to `client.vctimeout` seconds (default 60) for the player to appear in Minecraft. Floodgate usernames use Floodgate’s configured prefix (not a hardcoded `.`).
-- **Web branding** via `client.web.*` (`default-language`, `server-name`, `tagline`, `default-theme` default **light**, `show-contributors`), served at `/svg-web-config.json`.
+- **Web branding** via `client.web.*` (`default-language`, `server-name`, `tagline`, `default-theme` default **light**),
+  served at `/svg-web-config.json`.
 - **Config backups** move to `backups/configs/` (rotates to `config.backups.max-files`, default 6). Legacy root `config-*.yml.bak` files are migrated on the next backup.
-- **Velocity:** use matching Svg-Velocity + backend versions. Proxy join wait, web-config, and contributors endpoints align with backend behavior — see [Velocity Proxy Setup]({% project_link velocity %}).
+- **Velocity:** use matching Svg-Velocity + backend versions. Proxy join wait and web-config endpoints align with
+  backend behavior — see [Velocity Proxy Setup]({% project_link velocity %}).
 
 Upgrade steps:
 

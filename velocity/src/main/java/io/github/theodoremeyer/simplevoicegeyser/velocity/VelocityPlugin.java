@@ -11,10 +11,9 @@ import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
-import io.github.theodoremeyer.simplevoicegeyser.velocity.geyser.GeyserForms;
 import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthRateLimiter;
 import io.github.theodoremeyer.simplevoicegeyser.common.auth.ProxyAuthToken;
-import io.github.theodoremeyer.simplevoicegeyser.velocity.BuildInfo;
+import io.github.theodoremeyer.simplevoicegeyser.velocity.geyser.GeyserForms;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.data.ProxyDataFolders;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.data.ProxyPasswordStore;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.data.VelocityConfigFile;
@@ -480,15 +479,6 @@ public final class VelocityPlugin {
         return "dark".equals(value) || "light".equals(value) ? value : "light";
     }
 
-    public boolean isShowContributors() {
-        return configFile.getBoolean("web.show-contributors", true);
-    }
-
-    public String getContributorsRepo() {
-        String value = configFile.getString("web.contributors-repo", "TheodoreMeyer/SimpleVoice-Geyser");
-        return value == null || value.isBlank() ? "TheodoreMeyer/SimpleVoice-Geyser" : value.trim();
-    }
-
     /**
      * Floodgate username prefix when Floodgate is present on the proxy; otherwise {@code "."}.
      */
@@ -610,12 +600,6 @@ public final class VelocityPlugin {
         }
         if (!configFile.has("web.default-theme")) {
             configFile.set("web.default-theme", "light");
-        }
-        if (!configFile.has("web.show-contributors")) {
-            configFile.set("web.show-contributors", true);
-        }
-        if (!configFile.has("web.contributors-repo")) {
-            configFile.set("web.contributors-repo", "TheodoreMeyer/SimpleVoice-Geyser");
         }
         configFile.save();
     }

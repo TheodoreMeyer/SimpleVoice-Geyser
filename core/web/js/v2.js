@@ -1,10 +1,9 @@
-import { initContributorsShowcase } from "./contributors.js";
-import { initPlayerIdentity, hidePlayerIdentity } from "./player-identity.js";
-import { setFloodgateUsernamePrefix } from "./skin-url.js";
-import { initTheme } from "./theme.js";
-import { SvgBuilder } from "./utils/builder.js";
-import { SvgLang } from "./utils/lang.js";
-import { SvgWebSocket } from "./websocket.js";
+import {hidePlayerIdentity, initPlayerIdentity} from "./player-identity.js";
+import {setFloodgateUsernamePrefix} from "./skin-url.js";
+import {initTheme} from "./theme.js";
+import {SvgBuilder} from "./utils/builder.js";
+import {SvgLang} from "./utils/lang.js";
+import {SvgWebSocket} from "./websocket.js";
 
 // Safety net if the inline cleaner in index.html did not run
 try {
@@ -24,7 +23,6 @@ SvgLang.detectLanguage();
 SvgLang.applyBranding();
 initTheme(SvgLang.webBranding);
 initPlayerIdentity();
-await initContributorsShowcase(SvgLang.webBranding);
 
 const client = SvgBuilder.fromDocument().build();
 

@@ -1,10 +1,10 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.server.servlets;
 
+import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 import io.github.theodoremeyer.simplevoicegeyser.core.audio.AudioSessionNegotiation;
 import io.github.theodoremeyer.simplevoicegeyser.core.audio.AudioTransportMode;
 import io.github.theodoremeyer.simplevoicegeyser.core.audio.MicAudioFormat;
-import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.SvgConnection;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth.ConnectionAuthenticator;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.packets.PacketHandler;
@@ -243,6 +243,10 @@ public final class JettyWebSocket {
     }
 
     /**
+     * Send a message to the client.
+     * @param type                message kind for the web UI
+     * @param message             human-readable text
+     * @param fatal               whether the client should treat this as session-ending
      * @param waitingForMinecraft when true, web UI shows the pending-join panel
      * @param joinTimeoutSeconds  countdown hint for the UI; ignored when {@code <= 0}
      */

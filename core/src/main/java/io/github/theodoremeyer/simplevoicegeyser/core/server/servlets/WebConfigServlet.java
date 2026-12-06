@@ -26,7 +26,6 @@ public final class WebConfigServlet extends HttpServlet {
                 SvgCore.getConfig().WEB_SERVER_NAME.get(),
                 SvgCore.getConfig().WEB_TAGLINE.get(),
                 SvgCore.getConfig().VC_TIMEOUT.get(),
-                Boolean.TRUE.equals(SvgCore.getConfig().WEB_SHOW_CONTRIBUTORS.get()),
                 SvgCore.getConfig().WEB_DEFAULT_THEME.get(),
                 GeyserHook.getFloodgateUsernamePrefix()
         ));

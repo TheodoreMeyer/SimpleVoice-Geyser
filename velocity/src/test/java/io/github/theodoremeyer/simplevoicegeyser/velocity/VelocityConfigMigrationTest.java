@@ -9,9 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class VelocityConfigMigrationTest {
 
@@ -45,8 +43,6 @@ class VelocityConfigMigrationTest {
                   "web": {
                     "server-name": "Borrelbuurt Proxy",
                     "default-theme": "dark",
-                    "show-contributors": true,
-                    "contributors-repo": "TheodoreMeyer/SimpleVoice-Geyser",
                     "default-language": "nl",
                     "tagline": ""
                   },

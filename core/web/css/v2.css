@@ -506,7 +506,6 @@ html.svg-popout .joinContainer {
     margin-top: 4px;
 }
 html.svg-popout footer,
-html.svg-popout .contributorsShowcase,
 html.svg-popout .floatingWidgetsOverlay {
     display: none !important;
 }
@@ -520,111 +519,6 @@ body.connected .joinContainer {
 }
 html.svg-popout body.connected .joinContainer {
     padding-right: 52px;
-}
-
-/* GitHub contributors credit reel (join page) */
-.contributorsShowcase {
-    width: min(920px, calc(96vw - 12px));
-    margin: 8px auto 4px;
-    padding: 10px 0 6px;
-    box-sizing: border-box;
-    text-align: center;
-}
-.contributorsHeader {
-    margin: 0 0 10px;
-    color: var(--color5);
-    opacity: 0.92;
-    letter-spacing: 0.02em;
-}
-.contributorsTrackWrap {
-    overflow: hidden;
-    mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
-    -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
-    border: 2px solid rgba(0, 0, 0, 0.45);
-    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.12);
-    background: rgba(0, 0, 0, 0.28);
-    padding: 10px 0;
-}
-.contributorsTrack {
-    display: flex;
-    width: max-content;
-    gap: 14px;
-    padding: 0 14px;
-    animation: contributorsMarquee var(--contributors-duration, 40s) linear infinite;
-    will-change: transform;
-}
-.contributorsTrackWrap:hover .contributorsTrack {
-    animation-play-state: paused;
-}
-@keyframes contributorsMarquee {
-    from { transform: translateX(0); }
-    to { transform: translateX(-50%); }
-}
-.contributorCard {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 168px;
-    padding: 8px 12px 8px 8px;
-    text-decoration: none;
-    color: var(--color6);
-    background: var(--color2);
-    border: 2px solid var(--color6);
-    box-shadow: inset -2px -3px var(--color3), inset 2px 2px var(--color4);
-    image-rendering: pixelated;
-    transition: background-color 0.12s ease, transform 0.12s ease;
-}
-.contributorCard:hover {
-    background: var(--select-color1);
-    color: var(--select-color2);
-    transform: translateY(-2px);
-}
-.contributorAvatar {
-    width: 40px;
-    height: 40px;
-    border: 2px solid #222;
-    background: #111;
-    flex-shrink: 0;
-    image-rendering: auto;
-}
-.contributorMeta {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    min-width: 0;
-}
-.contributorLogin {
-    font-family: monospace;
-    font-size: 13px;
-    font-weight: 700;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 120px;
-}
-.contributorCommits {
-    font-family: monospace;
-    font-size: 11px;
-    opacity: 0.85;
-    white-space: nowrap;
-}
-body.connected .contributorsShowcase {
-    display: none !important;
-}
-@media (prefers-reduced-motion: reduce) {
-    .contributorsTrack {
-        animation: none;
-        flex-wrap: wrap;
-        width: 100%;
-        justify-content: center;
-        max-width: 100%;
-    }
-    .contributorsTrackWrap {
-        overflow: auto;
-        mask-image: none;
-        -webkit-mask-image: none;
-    }
 }
 
 footer {

@@ -29,7 +29,6 @@ public final class ProxyWebConfigServlet extends HttpServlet {
                 plugin.getWebServerName(),
                 plugin.getWebTagline(),
                 plugin.getJoinTimeoutSeconds(),
-                plugin.isShowContributors(),
                 plugin.getWebDefaultTheme(),
                 plugin.getFloodgateUsernamePrefix()
         ));

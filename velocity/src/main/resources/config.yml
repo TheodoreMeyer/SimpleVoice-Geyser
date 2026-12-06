@@ -42,8 +42,6 @@ web:
   server-name: Simple Voice Chat
   tagline: ""
   default-theme: light
-  show-contributors: true
-  contributors-repo: TheodoreMeyer/SimpleVoice-Geyser
 
 ssl:
   # none = plain HTTP (use NPM / reverse proxy for HTTPS). file = PEM on disk.
