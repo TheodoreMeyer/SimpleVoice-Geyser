@@ -64,7 +64,7 @@ public final class JettyServer {
         context.setContextPath(SvgCore.getConfig().CONTEXT_PATH.get());
         server.setHandler(context);
 
-        if (SvgCore.getConfig().PROXY_ENABLED.get()) {
+        if (!SvgCore.getConfig().PROXY_ENABLED.get()) {
 
             // Serve all static resources from /web
             context.addServlet(new ServletHolder(new ResourceServlet()), "/*");

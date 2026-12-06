@@ -30,7 +30,7 @@ Find the message or symptom you see, then read the cause. Please look through th
 - **"Unsupported client type."** The server blocks that client. See [Configuration]({% project_link install/config %}).
 - **"Update required" or "Outdated client."** Refresh the page. Wipe `plugins/<SimpleVoice-Geyser>/web/` if a stale override kept an old `BUILD_ID`. On a Velocity network the proxy and every backend must run the same version.
 - **"This client must support the current Opus audio protocol."** The browser or app cannot provide a required Opus
-  feature. Use a current Opus-capable client and a secure browser context.
+  feature. Use a current Opus-capable client.
 - **"Voice chat server unavailable."** Simple Voice Chat is not running properly on that server. Check its log.
 
 ## Connected, but there is a problem
