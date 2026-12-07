@@ -1,5 +1,5 @@
 - [TheodoreMeyer](https://github.com/theodoremeyer): Head of Project
-- [pbarrera813](https://github.com/pbarrera813): Contributor
+- [pbarrera813](https://github.com/pbarrera813): Secondary Developer
 - [supergamer66000](https://github.com/supergamer66000): Contributor
 - [SzaBee13](https://github.com/SzaBee13): Contributor
 - [cat-cat2](https://github.com/cat-cat2): Contributor
