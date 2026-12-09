@@ -51,12 +51,12 @@ public final class VelocityCommand {
 
         // Proxy-side reload (console always; players need svg.admin).
         if (args.length >= 2 && RELOAD_SUBCOMMAND.equalsIgnoreCase(args[1])) {
-            event.setResult(CommandExecuteEvent.CommandResult.denied());
+            event.setResult(CommandExecuteEvent.CommandResult.forwardToServer());
             runReload(source);
             return;
         }
 
-        // Console: only reload is handled above.
+        // The only intercepted command that consoles can use is reload.
         if (!(source instanceof Player player)) {
             event.setResult(CommandExecuteEvent.CommandResult.denied());
             source.sendMessage(Component.text("Usage (proxy console): svg reload"));
