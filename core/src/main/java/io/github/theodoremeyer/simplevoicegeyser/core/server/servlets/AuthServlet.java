@@ -19,7 +19,7 @@ public final class AuthServlet extends HttpServlet {
     protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException {
         byte[] raw = req.getInputStream().readNBytes(MAX_BODY_BYTES + 1);
         if (raw.length > MAX_BODY_BYTES) {
-            reply(resp, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, false, "Request too large.", null, null);
+            reply(resp, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, false, "Request too large.", null, null, null);
             return;
         }
 
@@ -27,13 +27,13 @@ public final class AuthServlet extends HttpServlet {
         try {
             body = new JSONObject(new String(raw, StandardCharsets.UTF_8));
         } catch (Exception e) {
-            reply(resp, HttpServletResponse.SC_BAD_REQUEST, false, "Malformed request.", null, null);
+            reply(resp, HttpServletResponse.SC_BAD_REQUEST, false, "Malformed request.", null, null, null);
             return;
         }
 
         JSONObject clientType = body.optJSONObject("clientType");
         if (clientType == null) {
-            reply(resp, HttpServletResponse.SC_BAD_REQUEST, false, "Invalid client information.", null, null);
+            reply(resp, HttpServletResponse.SC_BAD_REQUEST, false, "Invalid client information.", null, null, null);
             return;
         }
 
@@ -44,7 +44,7 @@ public final class AuthServlet extends HttpServlet {
                 body.optString("token", "")
         );
         if (!login.auth().success()) {
-            reply(resp, HttpServletResponse.SC_UNAUTHORIZED, false, login.auth().message(), null, null);
+            reply(resp, HttpServletResponse.SC_UNAUTHORIZED, false, login.auth().message(), null, null, null);
             return;
         }
 
@@ -55,15 +55,24 @@ public final class AuthServlet extends HttpServlet {
                 clientType.optString("serverVersion", ""),
                 clientType.optString("serverBuild", "")
         );
-        reply(resp, HttpServletResponse.SC_OK, true, null, ticket, login.token());
+        reply(resp, HttpServletResponse.SC_OK, true, null, ticket, login.token(), login.username());
     }
 
     private static void reply(HttpServletResponse resp, int status, boolean ok, String message,
-                              String ticket, String token) throws IOException {
+                              String ticket, String token, String username) throws IOException {
         JSONObject json = new JSONObject().put("ok", ok);
-        if (message != null) json.put("message", message);
-        if (ticket != null) json.put("ticket", ticket);
-        if (token != null) json.put("token", token);
+        if (message != null) {
+            json.put("message", message);
+        }
+        if (ticket != null) {
+            json.put("ticket", ticket);
+        }
+        if (token != null) {
+            json.put("token", token);
+        }
+        if (username != null) {
+            json.put("username", username);
+        }
 
         byte[] out = json.toString().getBytes(StandardCharsets.UTF_8);
         resp.setStatus(status);

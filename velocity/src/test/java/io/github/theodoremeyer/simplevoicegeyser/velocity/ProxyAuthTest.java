@@ -103,24 +103,34 @@ class ProxyAuthTest {
     }
 
     @Test
-    void tokenModeTradesACodeForASavedLoginAndIgnoresPasswords() throws Exception {
+    void tokenModeTradesACodeForASavedLoginWithoutAUsernameAndIgnoresPasswords() throws Exception {
         config.set("proxy.security.auth-type", "token");
 
         assertEquals(401, login("alice", "correct-horse").getInt("status"));
 
         String code = plugin.getAuthTokens().newCode(uuid, "alice");
-        JSONObject first = post(new JSONObject().put("username", "alice").put("code", code));
+        JSONObject first = post(new JSONObject().put("code", code));
         assertEquals(200, first.getInt("status"));
         String token = first.getString("token");
-        assertEquals(401, post(new JSONObject().put("username", "alice").put("code", code)).getInt("status"));
+        assertEquals(401, post(new JSONObject().put("code", code)).getInt("status"));
 
-        JSONObject again = post(new JSONObject().put("username", "alice").put("token", token));
+        JSONObject again = post(new JSONObject().put("token", token));
         assertEquals(200, again.getInt("status"));
         assertFalse(again.has("token"));
         assertEquals(101, upgradeStatus("svg", again.getString("ticket")));
 
         assertEquals(1, plugin.getAuthTokens().revoke(uuid, 0));
-        assertEquals(401, post(new JSONObject().put("username", "alice").put("token", token)).getInt("status"));
+        assertEquals(401, post(new JSONObject().put("token", token)).getInt("status"));
+    }
+
+    @Test
+    void bothModeTakesEitherAPasswordOrALoginCode() throws Exception {
+        config.set("proxy.security.auth-type", "both");
+
+        assertEquals(200, login("alice", "correct-horse").getInt("status"));
+        assertEquals(200, post(new JSONObject().put("code", plugin.getAuthTokens().newCode(uuid, "alice"))).getInt("status"));
+        assertEquals(401, post(new JSONObject().put("username", "alice").put("password", "nope").put("code", "NOTACODE")).getInt("status"));
+        assertEquals(200, post(new JSONObject().put("username", "alice").put("password", "correct-horse").put("code", "NOTACODE")).getInt("status"));
     }
 
     private JSONObject login(String username, String password) throws Exception {

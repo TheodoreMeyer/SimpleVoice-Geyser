@@ -54,6 +54,11 @@ public final class Command {
         return commands.get(name);
     }
 
+    public boolean isEnabled(String name) {
+        SubCommand cmd = get(name);
+        return cmd != null && cmd.enabled();
+    }
+
     /**
      * Execute a command
      * @param args command args
@@ -62,7 +67,7 @@ public final class Command {
     public boolean execute(CommandArgs args) {
         SubCommand cmd = get(args.sub());
 
-        if (cmd == null) {
+        if (cmd == null || !cmd.enabled()) {
             return formOrHelp(args.getSender());
         }
 

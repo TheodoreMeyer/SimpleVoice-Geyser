@@ -115,27 +115,44 @@ class AuthFlowTest {
     }
 
     @Test
-    void tokenModeTradesACodeForASavedLoginAndIgnoresPasswords() throws Exception {
+    void tokenModeTradesACodeForASavedLoginWithoutAUsernameAndIgnoresPasswords() throws Exception {
         config.set("server.security.auth-type", "token");
         var tokens = JettyWebSocket.AUTHENTICATOR.tokens();
 
         assertEquals(401, login("alice", "correct-horse").getInt("status"));
 
         String code = tokens.newCode(uuid, "alice");
-        JSONObject first = post(new JSONObject().put("username", "alice").put("code", code));
+        JSONObject first = post(new JSONObject().put("code", code));
         assertEquals(200, first.getInt("status"));
         assertFalse(first.getString("ticket").isBlank());
         String token = first.getString("token");
-        assertEquals(401, post(new JSONObject().put("username", "alice").put("code", code)).getInt("status"));
+        assertEquals(401, post(new JSONObject().put("code", code)).getInt("status"));
 
-        JSONObject again = post(new JSONObject().put("username", "alice").put("token", token));
+        JSONObject again = post(new JSONObject().put("token", token));
         assertEquals(200, again.getInt("status"));
         assertFalse(again.has("token"));
         assertEquals("svg", open(again.getString("ticket")).socket.getSubprotocol());
-        assertEquals(401, post(new JSONObject().put("username", "bob").put("token", token)).getInt("status"));
+        assertEquals(401, post(new JSONObject().put("token", token + "x")).getInt("status"));
 
         assertEquals(1, tokens.revoke(uuid, 0));
-        assertEquals(401, post(new JSONObject().put("username", "alice").put("token", token)).getInt("status"));
+        assertEquals(401, post(new JSONObject().put("token", token)).getInt("status"));
+    }
+
+    @Test
+    void bothModeTakesEitherAPasswordOrALoginCode() throws Exception {
+        config.set("server.security.auth-type", "both");
+        var tokens = JettyWebSocket.AUTHENTICATOR.tokens();
+
+        assertEquals(200, login("alice", "correct-horse").getInt("status"));
+        assertEquals(200, post(new JSONObject().put("code", tokens.newCode(uuid, "alice"))).getInt("status"));
+        assertEquals(401, post(new JSONObject().put("username", "alice").put("password", "nope").put("code", "NOTACODE")).getInt("status"));
+        assertEquals(200, post(new JSONObject().put("username", "alice").put("password", "correct-horse").put("code", "NOTACODE")).getInt("status"));
+    }
+
+    @Test
+    void passwordModeIgnoresLoginCodes() throws Exception {
+        String code = JettyWebSocket.AUTHENTICATOR.tokens().newCode(uuid, "alice");
+        assertEquals(401, post(new JSONObject().put("code", code)).getInt("status"));
     }
 
     @Test

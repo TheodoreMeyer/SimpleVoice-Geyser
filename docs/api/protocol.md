@@ -88,14 +88,14 @@ An unknown user and a wrong password return the same message. Failures are count
 
 ### Token login
 
-`GET /svg-web-config.json` reports `"authType": "password"` or `"authType": "token"`. A server uses one method at a time. In `token` mode `/auth` ignores `password` and accepts one of:
+`GET /svg-web-config.json` reports `"authType"` as `password`, `token` or `both`. In `token` mode `/auth` ignores `password` and needs no `username`. In `both` mode it accepts a password with a username, or a `code` or `token` without one. The token fields are:
 
 | Field   | Meaning                                                                                  |
 |---------|------------------------------------------------------------------------------------------|
-| `code`  | Six-digit one-time code from `/svg token`. Valid 5 minutes, one use, dropped after 5 wrong guesses. |
-| `token` | Long-lived token returned by an earlier code login. Bound to the username.                |
+| `code`  | Eight-character one-time code from `/svg token new`. Valid 5 minutes, one use.            |
+| `token` | Long-lived token returned by an earlier code login.                                       |
 
-A successful `code` login also returns `"token": "..."`, which the client stores and sends as `token` on later visits and reconnects. The server keeps only a digest of it. A token expires after `token-lifetime-days` (default 7) or when the player runs `/svg token revoke`. A wrong or expired code or token returns `401` and counts as a login failure.
+A successful login returns `"username"`, and a `code` login also returns `"token": "..."`, which the client stores and sends as `token` on later visits and reconnects. The server keeps only a digest of it. A token expires after `token-lifetime-days` (default 7) or when the player runs `/svg token revoke`. A wrong or expired code or token returns `401`.
 
 ### Opening the websocket
 

@@ -10,14 +10,19 @@ import io.github.theodoremeyer.simplevoicegeyser.core.commands.CommandFlagParser
 import io.github.theodoremeyer.simplevoicegeyser.fabric.impl.sender.FabricConsole;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.lang.reflect.Field;
 import java.util.Map;
 
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
 
 public class FabricCommand {
+
+    // CommandSourceStack has no getter for who really ran the command; /execute as swaps the entity but keeps this.
+    private static final Field SOURCE = sourceField();
 
     private final FabricLogger logger;
 
@@ -26,6 +31,28 @@ public class FabricCommand {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 register(dispatcher)
         );
+    }
+
+    private static Field sourceField() {
+        try {
+            Field field = CommandSourceStack.class.getDeclaredField("source");
+            field.setAccessible(true);
+            return field;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static boolean isOwnCommand(CommandSourceStack source, ServerPlayer player) {
+        try {
+            return SOURCE != null && SOURCE.get(source) == player;
+        } catch (IllegalAccessException e) {
+            return false;
+        }
+    }
+
+    private static boolean enabled(String sub) {
+        return SvgCore.getCommand() != null && SvgCore.getCommand().isEnabled(sub);
     }
 
     private void register(CommandDispatcher<CommandSourceStack> dispatcher) {
@@ -47,6 +74,7 @@ public class FabricCommand {
 
                         // /svg pswd <password>
                         .then(literal("pswd")
+                                .requires(src -> enabled("pswd"))
                                 .then(argument("password", StringArgumentType.word())
                                         .executes(ctx -> {
                                             String password = StringArgumentType.getString(ctx, "password");
@@ -56,7 +84,11 @@ public class FabricCommand {
                         )
 
                         .then(literal("token")
+                                .requires(src -> enabled("token"))
                                 .executes(ctx -> execute(ctx, "token"))
+                                .then(literal("new")
+                                        .executes(ctx -> execute(ctx, "token", args -> args.put("action", "new")))
+                                )
                                 .then(literal("list")
                                         .executes(ctx -> execute(ctx, "token", args -> args.put("action", "list")))
                                 )
@@ -164,6 +196,10 @@ public class FabricCommand {
         CommandArgs args;
 
         if (playerEntity != null) {
+            if ((sub.equals("pswd") || sub.equals("token")) && !isOwnCommand(source, playerEntity)) {
+                source.sendFailure(Component.literal("This command must be run by the player themselves."));
+                return 0;
+            }
             SvgPlayer player = SvgCore.getPlayerManager().getPlayer(playerEntity.getUUID());
             if (player == null) return 1;
 

@@ -26,7 +26,8 @@ export class SvgLang {
             "usernameInput": "Username",
             "passwordInput": "Password",
             "codeInput": "Login code",
-            "codePlaceholder": "Empty = use this browser's saved login",
+            "codePlaceholder": "empty = use saved",
+            "codeOrPasswordInput": "Password or login code",
             "micSelect": "Select Microphone",
             "speakSelect": "Select Speaker",
             "micLoad": "Loading Microphones...",
@@ -127,7 +128,8 @@ export class SvgLang {
             "usernameInput": "Nazwa użytkownika",
             "passwordInput": "Hasło",
             "codeInput": "Kod logowania",
-            "codePlaceholder": "Puste = zapisane logowanie tej przeglądarki",
+            "codePlaceholder": "puste = użyj zapisanego",
+            "codeOrPasswordInput": "Hasło lub kod logowania",
             "micSelect": "Wybierz mikrofon",
             "speakSelect": "Wybierz głośnik",
             "micLoad": "Ładowanie mikrofonów...",
@@ -228,7 +230,8 @@ export class SvgLang {
             "usernameInput": "Nome utente",
             "passwordInput": "Password",
             "codeInput": "Codice di accesso",
-            "codePlaceholder": "Vuoto = accesso salvato in questo browser",
+            "codePlaceholder": "vuoto = usa salvato",
+            "codeOrPasswordInput": "Password o codice di accesso",
             "micSelect": "Seleziona microfono",
             "speakSelect": "Seleziona altoparlante",
             "micLoad": "Caricamento microfoni...",
@@ -329,7 +332,8 @@ export class SvgLang {
             "usernameInput": "Nombre de Usuario",
             "passwordInput": "Contraseña",
             "codeInput": "Código de acceso",
-            "codePlaceholder": "Vacío = usar el acceso guardado en este navegador",
+            "codePlaceholder": "vacío = usar guardado",
+            "codeOrPasswordInput": "Contraseña o código de acceso",
             "micSelect": "Elegir Micrófono",
             "speakSelect": "Elegir Altavoces",
             "micLoad": "Cargando micrófonos...",
@@ -430,7 +434,8 @@ export class SvgLang {
             "usernameInput": "Gebruikersnaam",
             "passwordInput": "Wachtwoord",
             "codeInput": "Inlogcode",
-            "codePlaceholder": "Leeg = opgeslagen login van deze browser",
+            "codePlaceholder": "leeg = opgeslagen gebruiken",
+            "codeOrPasswordInput": "Wachtwoord of inlogcode",
             "micSelect": "Selecteer microfoon",
             "speakSelect": "Selecteer luidspreker",
             "micLoad": "Microfoons laden...",
@@ -733,7 +738,7 @@ export class SvgLang {
             if (typeof data.floodgateUsernamePrefix === "string") {
                 SvgLang.webBranding.floodgateUsernamePrefix = data.floodgateUsernamePrefix;
             }
-            SvgLang.webBranding.authType = data.authType === "token" ? "token" : "password";
+            SvgLang.webBranding.authType = ["token", "both"].includes(data.authType) ? data.authType : "password";
         } catch (error) {
             Logger.debug("Web config fetch failed; using defaults.");
         }

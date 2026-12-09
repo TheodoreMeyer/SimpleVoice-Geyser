@@ -21,6 +21,11 @@ public final class TokenCommand implements SubCommand {
     }
 
     @Override
+    public boolean enabled() {
+        return JettyWebSocket.AUTHENTICATOR.mode().token();
+    }
+
+    @Override
     public boolean execute(CommandArgs args) {
         Sender sender = args.getSender();
 
@@ -28,17 +33,13 @@ public final class TokenCommand implements SubCommand {
             reply(sender, SvgColor.RED + "Only players can use login codes.");
             return true;
         }
-        if (!JettyWebSocket.AUTHENTICATOR.isTokenMode()) {
-            reply(sender, SvgColor.RED + "Token login is off. This server uses passwords: /svg pswd <password>");
-            return true;
-        }
 
         AuthTokens tokens = JettyWebSocket.AUTHENTICATOR.tokens();
         String action = args.get("action");
 
-        if (action == null) {
-            reply(sender, AuthTokens.codeMessage(tokens.newCode(player.getUniqueId(), player.getName()), player.getName()));
-        } else if (action.equalsIgnoreCase("list")) {
+        if (action != null && action.equalsIgnoreCase("new")) {
+            reply(sender, AuthTokens.codeMessage(tokens.newCode(player.getUniqueId(), player.getName())));
+        } else if (action != null && action.equalsIgnoreCase("list")) {
             List<AuthTokens.Session> sessions = tokens.list(player.getUniqueId());
             if (sessions.isEmpty()) {
                 reply(sender, "No saved browser logins.");
@@ -46,10 +47,10 @@ public final class TokenCommand implements SubCommand {
             for (int i = 0; i < sessions.size(); i++) {
                 reply(sender, AuthTokens.describe(i + 1, sessions.get(i)));
             }
-        } else if (action.equalsIgnoreCase("revoke")) {
+        } else if (action != null && action.equalsIgnoreCase("revoke")) {
             revoke(sender, tokens, player, args.get("target"));
         } else {
-            reply(sender, SvgColor.RED + "Usage: /svg token [list | revoke <number|all>]");
+            reply(sender, SvgColor.RED + "Usage: /svg token <new | list | revoke <number|all>>");
         }
         return true;
     }

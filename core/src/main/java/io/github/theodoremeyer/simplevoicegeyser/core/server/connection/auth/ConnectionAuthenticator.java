@@ -1,6 +1,7 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth;
 
 import de.maxhenkel.voicechat.api.VoicechatConnection;
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthMode;
 import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthRateLimiter;
 import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthTokens;
 import io.github.theodoremeyer.simplevoicegeyser.common.auth.ProxyAuthToken;
@@ -39,6 +40,9 @@ public final class ConnectionAuthenticator {
 
     private static final Duration TICKET_TTL = Duration.ofSeconds(60);
 
+    private static final String INVALID_TOKEN_LOGIN =
+            "Access Denied: Invalid or expired login. Run /svg token new in game to get a new code.";
+
     private final String ticketKey = randomTicketKey();
 
     private final AuthTokens tokens = new AuthTokens(
@@ -64,8 +68,8 @@ public final class ConnectionAuthenticator {
         }
     }
 
-    public boolean isTokenMode() {
-        return "token".equalsIgnoreCase(SvgCore.getConfig().AUTH_TYPE.get());
+    public AuthMode mode() {
+        return AuthMode.of(SvgCore.getConfig().AUTH_TYPE.get());
     }
 
     public AuthTokens tokens() {
@@ -74,6 +78,17 @@ public final class ConnectionAuthenticator {
 
     public Login login(String username, String password, String code, String token) {
         try {
+            AuthMode mode = mode();
+            if (mode.token()) {
+                Login byToken = tokenLogin(code, token);
+                if (byToken != null) {
+                    return byToken;
+                }
+            }
+            if (!mode.password()) {
+                return Login.failure(INVALID_TOKEN_LOGIN);
+            }
+
             username = normalizeUsername(username);
             if (username.isEmpty()) {
                 return Login.failure("Username required.");
@@ -81,13 +96,9 @@ public final class ConnectionAuthenticator {
 
             String authKey = username.toLowerCase(Locale.ROOT);
             if (!authRateLimiter.allow(authKey)) {
-                return Login.failure(isTokenMode()
+                return Login.failure(mode.token()
                         ? "Too many failed login attempts. Try again later."
                         : "Too many failed login attempts. Reset your password in-game with /svg pswd [password].");
-            }
-
-            if (isTokenMode()) {
-                return tokenLogin(username, authKey, code, token);
             }
 
             PlayerVcPswd passwordManager = SvgCore.getPasswordManager();
@@ -107,23 +118,14 @@ public final class ConnectionAuthenticator {
         }
     }
 
-    private Login tokenLogin(String username, String authKey, String code, String token) {
-        AuthTokens.Session session = null;
-        AuthTokens.Issued issued = null;
+    private Login tokenLogin(String code, String token) {
         if (token != null && !token.isEmpty()) {
-            session = tokens.validate(username, token);
-        } else if (code != null && !code.isEmpty()) {
-            issued = tokens.redeemCode(username, code.trim());
+            AuthTokens.Session session = tokens.validate(token);
+            return session == null ? Login.failure(INVALID_TOKEN_LOGIN)
+                    : new Login(AuthResponse.pending(session.uuid()), session.username(), null);
         }
-
-        if (session == null && issued == null) {
-            authRateLimiter.recordFailure(authKey);
-            return Login.failure("Access Denied: Invalid or expired login. Run /svg token in game to get a new code.");
-        }
-
-        authRateLimiter.reset(authKey);
-        return session != null
-                ? new Login(AuthResponse.pending(session.uuid()), session.username(), null)
+        AuthTokens.Issued issued = tokens.redeemCode(code);
+        return issued == null ? null
                 : new Login(AuthResponse.pending(issued.uuid()), issued.username(), issued.token());
     }
 

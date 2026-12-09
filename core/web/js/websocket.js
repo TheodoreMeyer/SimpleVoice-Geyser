@@ -62,7 +62,7 @@ export class SvgWebSocket {
     static savedLogin() {
         try {
             const saved = JSON.parse(localStorage.getItem(SvgWebSocket.#SAVED_LOGIN_KEY));
-            return saved?.username && saved?.token ? saved : null;
+            return saved?.token ? saved : null;
         } catch {
             return null;
         }
@@ -77,18 +77,16 @@ export class SvgWebSocket {
     }
 
     #loginSecret() {
-        const {username, password} = this.lastCredentials;
-        if (SvgLang.webBranding.authType !== "token") {
+        const {password} = this.lastCredentials;
+        const {authType} = SvgLang.webBranding;
+        if (authType === "password") {
             return {secret: {password}, usedSaved: false};
         }
         if (password) {
-            return {secret: {code: password}, usedSaved: false};
+            return {secret: authType === "both" ? {password, code: password} : {code: password}, usedSaved: false};
         }
         const saved = SvgWebSocket.savedLogin();
-        if (saved && saved.username.toLowerCase() === String(username).trim().toLowerCase()) {
-            return {secret: {token: saved.token}, usedSaved: true};
-        }
-        return {secret: {}, usedSaved: false};
+        return saved ? {secret: {token: saved.token}, usedSaved: true} : {secret: {}, usedSaved: false};
     }
 
     connect(username, password, onStatusChange) {
@@ -436,6 +434,9 @@ export class SvgWebSocket {
         }
 
         if (data?.ok === true && typeof data.ticket === "string") {
+            if (!this.lastCredentials.username && typeof data.username === "string") {
+                this.lastCredentials.username = data.username;
+            }
             if (typeof data.token === "string") {
                 // The code is spent; later reconnects use the saved token.
                 this.lastCredentials.password = "";

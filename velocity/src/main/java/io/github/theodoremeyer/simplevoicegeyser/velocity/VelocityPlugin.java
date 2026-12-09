@@ -11,6 +11,7 @@ import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthMode;
 import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthRateLimiter;
 import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthTokens;
 import io.github.theodoremeyer.simplevoicegeyser.common.auth.ProxyAuthToken;
@@ -413,8 +414,8 @@ public final class VelocityPlugin {
         return authTokens;
     }
 
-    public boolean isTokenMode() {
-        return "token".equalsIgnoreCase(configFile.getString("proxy.security.auth-type", "password"));
+    public AuthMode authMode() {
+        return AuthMode.of(configFile.getString("proxy.security.auth-type", "password"));
     }
 
     /**
@@ -616,21 +617,6 @@ public final class VelocityPlugin {
 
     private void ensureProxyDefaults() {
         configFile.migrateFromBundledDefaults("proxy");
-        if (!configFile.has("proxy.join-timeout-seconds")) {
-            configFile.set("proxy.join-timeout-seconds", 60);
-        }
-        if (!configFile.has("web.default-language")) {
-            configFile.set("web.default-language", "en");
-        }
-        if (!configFile.has("web.server-name")) {
-            configFile.set("web.server-name", "Simple Voice Chat");
-        }
-        if (!configFile.has("web.tagline")) {
-            configFile.set("web.tagline", "");
-        }
-        if (!configFile.has("web.default-theme")) {
-            configFile.set("web.default-theme", "light");
-        }
         configFile.save();
     }
 

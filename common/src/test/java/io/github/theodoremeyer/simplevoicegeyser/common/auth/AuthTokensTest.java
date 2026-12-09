@@ -32,39 +32,41 @@ class AuthTokensTest {
         AuthTokens tokens = open();
         String code = tokens.newCode(player, "Steve");
 
-        AuthTokens.Issued issued = tokens.redeemCode("steve", code);
+        assertEquals(8, code.length());
+        AuthTokens.Issued issued = tokens.redeemCode(" " + code.toLowerCase() + " ");
         assertNotNull(issued);
         assertEquals(player, issued.uuid());
-        assertNull(tokens.redeemCode("steve", code));
-        assertNotNull(tokens.validate("Steve", issued.token()));
+        assertEquals("Steve", issued.username());
+        assertNull(tokens.redeemCode(code));
+        assertEquals(player, tokens.validate(issued.token()).uuid());
     }
 
     @Test
-    void codeExpiresAndDiesAfterRepeatedWrongGuesses() {
+    void codeExpiresAndANewCodeReplacesTheOldOne() {
         AuthTokens tokens = open();
-        String code = tokens.newCode(player, "Steve");
+        String expired = tokens.newCode(player, "Steve");
         now.addAndGet(Duration.ofMinutes(6).toMillis());
-        assertNull(tokens.redeemCode("Steve", code));
+        assertNull(tokens.redeemCode(expired));
 
-        String fresh = tokens.newCode(player, "Steve");
-        String wrong = fresh.equals("000000") ? "000001" : "000000";
-        for (int i = 0; i < 5; i++) {
-            assertNull(tokens.redeemCode("Steve", wrong));
-        }
-        assertNull(tokens.redeemCode("Steve", fresh));
+        String first = tokens.newCode(player, "Steve");
+        String second = tokens.newCode(player, "Steve");
+        assertNull(tokens.redeemCode(first));
+        assertNotNull(tokens.redeemCode(second));
+        assertNull(tokens.redeemCode(null));
+        assertNull(tokens.redeemCode("WRONG123"));
     }
 
     @Test
-    void tokenIsBoundToItsUsernameAndExpires() {
+    void tokenExpires() {
         AuthTokens tokens = open();
-        String token = tokens.redeemCode("Steve", tokens.newCode(player, "Steve")).token();
+        String token = tokens.redeemCode(tokens.newCode(player, "Steve")).token();
 
-        assertNull(tokens.validate("Alex", token));
-        assertNull(tokens.validate("Steve", token + "x"));
-        assertNull(tokens.validate("Steve", ""));
+        assertNull(tokens.validate(token + "x"));
+        assertNull(tokens.validate(""));
+        assertNull(tokens.validate(null));
 
         now.addAndGet(Duration.ofDays(8).toMillis());
-        assertNull(tokens.validate("Steve", token));
+        assertNull(tokens.validate(token));
         assertTrue(tokens.list(player).isEmpty());
     }
 
@@ -72,27 +74,27 @@ class AuthTokensTest {
     void revokeRemovesOneOrAllOfAPlayersLoginsOnly() {
         AuthTokens tokens = open();
         UUID other = UUID.randomUUID();
-        String first = tokens.redeemCode("Steve", tokens.newCode(player, "Steve")).token();
-        String second = tokens.redeemCode("Steve", tokens.newCode(player, "Steve")).token();
-        String alex = tokens.redeemCode("Alex", tokens.newCode(other, "Alex")).token();
+        String first = tokens.redeemCode(tokens.newCode(player, "Steve")).token();
+        String second = tokens.redeemCode(tokens.newCode(player, "Steve")).token();
+        String alex = tokens.redeemCode(tokens.newCode(other, "Alex")).token();
 
         assertEquals(2, tokens.list(player).size());
         assertEquals(0, tokens.revoke(player, 3));
         assertEquals(1, tokens.revoke(player, 1));
-        assertNull(tokens.validate("Steve", first));
-        assertNotNull(tokens.validate("Steve", second));
+        assertNull(tokens.validate(first));
+        assertNotNull(tokens.validate(second));
 
         assertEquals(1, tokens.revoke(player, 0));
-        assertNull(tokens.validate("Steve", second));
-        assertNotNull(tokens.validate("Alex", alex));
+        assertNull(tokens.validate(second));
+        assertNotNull(tokens.validate(alex));
     }
 
     @Test
     void savedLoginsSurviveARestartWithoutStoringTheToken() throws Exception {
         AuthTokens tokens = open();
-        String token = tokens.redeemCode("Steve", tokens.newCode(player, "Steve")).token();
+        String token = tokens.redeemCode(tokens.newCode(player, "Steve")).token();
 
-        assertNotNull(open().validate("Steve", token));
+        assertNotNull(open().validate(token));
         assertFalse(Files.readString(new File(dir.toFile(), "tokens.json").toPath()).contains(token));
     }
 }

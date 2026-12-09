@@ -27,6 +27,7 @@ public final class VelocityCommand {
     private static final String PASSWORD_SUBCOMMAND = "pswd";
     private static final String TOKEN_SUBCOMMAND = "token";
     private static final String RELOAD_SUBCOMMAND = "reload";
+    private static final String UNKNOWN_SUBCOMMAND = "Unknown subcommand. Try /svg help";
 
     private final VelocityPlugin plugin;
     private final ProxyPasswordStore passwordStore;
@@ -68,7 +69,8 @@ public final class VelocityCommand {
 
         // Bare /svg: Bedrock form on proxy, otherwise forward to backend.
         if (args.length == 1) {
-            if (bedrockPasswordForms != null && bedrockPasswordForms.openBedrockPasswordForm(player)) {
+            if (plugin.authMode().password() && bedrockPasswordForms != null
+                    && bedrockPasswordForms.openBedrockPasswordForm(player)) {
                 event.setResult(CommandExecuteEvent.CommandResult.denied());
             } else {
                 event.setResult(CommandExecuteEvent.CommandResult.forwardToServer());
@@ -78,7 +80,11 @@ public final class VelocityCommand {
 
         if (TOKEN_SUBCOMMAND.equalsIgnoreCase(args[1])) {
             event.setResult(CommandExecuteEvent.CommandResult.denied());
-            handleTokenCommand(new VelocityPlayer(player), args);
+            if (plugin.authMode().token()) {
+                handleTokenCommand(new VelocityPlayer(player), args);
+            } else {
+                player.sendMessage(Component.text(UNKNOWN_SUBCOMMAND));
+            }
             return;
         }
 
@@ -90,6 +96,11 @@ public final class VelocityCommand {
 
         // Password commands belong to the proxy auth store.
         event.setResult(CommandExecuteEvent.CommandResult.denied());
+
+        if (!plugin.authMode().password()) {
+            player.sendMessage(Component.text(UNKNOWN_SUBCOMMAND));
+            return;
+        }
 
         if (args.length == 2
                 && bedrockPasswordForms != null
@@ -129,18 +140,12 @@ public final class VelocityCommand {
     }
 
     private void handleTokenCommand(VelocityPlayer player, String[] args) {
-        if (!plugin.isTokenMode()) {
-            player.sendMessage("Token login is off. This server uses passwords: /svg pswd <password>");
-            return;
-        }
-
         AuthTokens tokens = plugin.getAuthTokens();
         String action = args.length >= 3 ? args[2] : null;
 
-        if (action == null) {
-            player.sendMessage(AuthTokens.codeMessage(
-                    tokens.newCode(player.getUniqueId(), player.getName()), player.getName()));
-        } else if (action.equalsIgnoreCase("list")) {
+        if ("new".equalsIgnoreCase(action)) {
+            player.sendMessage(AuthTokens.codeMessage(tokens.newCode(player.getUniqueId(), player.getName())));
+        } else if ("list".equalsIgnoreCase(action)) {
             List<AuthTokens.Session> sessions = tokens.list(player.getUniqueId());
             if (sessions.isEmpty()) {
                 player.sendMessage("No saved browser logins.");
@@ -148,7 +153,7 @@ public final class VelocityCommand {
             for (int i = 0; i < sessions.size(); i++) {
                 player.sendMessage(AuthTokens.describe(i + 1, sessions.get(i)));
             }
-        } else if (action.equalsIgnoreCase("revoke") && args.length >= 4) {
+        } else if ("revoke".equalsIgnoreCase(action) && args.length >= 4) {
             int number = "all".equalsIgnoreCase(args[3]) ? 0 : parseNumber(args[3]);
             if (number < 0) {
                 player.sendMessage("Usage: /svg token revoke <number|all>");
@@ -157,7 +162,7 @@ public final class VelocityCommand {
             int removed = tokens.revoke(player.getUniqueId(), number);
             player.sendMessage(removed == 0 ? "No such saved login." : "Removed " + removed + " saved login(s).");
         } else {
-            player.sendMessage("Usage: /svg token [list | revoke <number|all>]");
+            player.sendMessage("Usage: /svg token <new | list | revoke <number|all>>");
         }
     }
 

@@ -28,7 +28,8 @@ import java.util.function.Supplier;
 public final class AuthTokens {
 
     private static final Duration CODE_TTL = Duration.ofMinutes(5);
-    private static final int MAX_CODE_GUESSES = 5;
+    private static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final int CODE_LENGTH = 8;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     public record Session(UUID uuid, String username, long createdAt, long lastUsedAt, long expiresAt) {}
@@ -39,14 +40,11 @@ public final class AuthTokens {
     private static final class Code {
         private final UUID uuid;
         private final String username;
-        private final String value;
         private final long expiresAt;
-        private int guesses;
 
-        private Code(UUID uuid, String username, String value, long expiresAt) {
+        private Code(UUID uuid, String username, long expiresAt) {
             this.uuid = uuid;
             this.username = username;
-            this.value = value;
             this.expiresAt = expiresAt;
         }
     }
@@ -69,28 +67,25 @@ public final class AuthTokens {
     }
 
     public String newCode(UUID uuid, String username) {
-        String value = String.format("%06d", RANDOM.nextInt(1_000_000));
-        codes.put(key(username), new Code(uuid, username, value, clock.getAsLong() + CODE_TTL.toMillis()));
-        return value;
+        long now = clock.getAsLong();
+        codes.values().removeIf(c -> c.uuid.equals(uuid) || now >= c.expiresAt);
+        // 8 characters (40 bits) are looked up without a username, so guessing one is not practical.
+        while (true) {
+            StringBuilder value = new StringBuilder(CODE_LENGTH);
+            for (int i = 0; i < CODE_LENGTH; i++) {
+                value.append(CODE_ALPHABET.charAt(RANDOM.nextInt(CODE_ALPHABET.length())));
+            }
+            if (codes.putIfAbsent(value.toString(), new Code(uuid, username, now + CODE_TTL.toMillis())) == null) {
+                return value.toString();
+            }
+        }
     }
 
-    public synchronized Issued redeemCode(String username, String code) {
-        Code pending = codes.get(key(username));
-        if (pending == null) {
+    public synchronized Issued redeemCode(String code) {
+        Code pending = code == null ? null : codes.remove(code.trim().toUpperCase(Locale.ROOT));
+        if (pending == null || clock.getAsLong() >= pending.expiresAt) {
             return null;
         }
-        if (clock.getAsLong() >= pending.expiresAt) {
-            codes.remove(key(username), pending);
-            return null;
-        }
-        if (code == null || !MessageDigest.isEqual(
-                pending.value.getBytes(StandardCharsets.UTF_8), code.getBytes(StandardCharsets.UTF_8))) {
-            if (++pending.guesses >= MAX_CODE_GUESSES) {
-                codes.remove(key(username), pending);
-            }
-            return null;
-        }
-        codes.remove(key(username), pending);
 
         byte[] raw = new byte[32];
         RANDOM.nextBytes(raw);
@@ -105,7 +100,7 @@ public final class AuthTokens {
 
     public record Issued(String token, UUID uuid, String username) {}
 
-    public synchronized Session validate(String username, String token) {
+    public synchronized Session validate(String token) {
         if (token == null || token.isEmpty()) {
             return null;
         }
@@ -114,8 +109,7 @@ public final class AuthTokens {
         boolean purged = purgeExpired(now);
         for (int i = 0; i < sessions.size(); i++) {
             Stored stored = sessions.get(i);
-            if (MessageDigest.isEqual(wanted, stored.digest.getBytes(StandardCharsets.UTF_8))
-                    && stored.session.username.equalsIgnoreCase(username == null ? "" : username.trim())) {
+            if (MessageDigest.isEqual(wanted, stored.digest.getBytes(StandardCharsets.UTF_8))) {
                 Session s = stored.session;
                 Session used = new Session(s.uuid, s.username, s.createdAt, now, s.expiresAt);
                 sessions.set(i, new Stored(used, stored.digest));
@@ -171,17 +165,12 @@ public final class AuthTokens {
                 + ", expires " + format.format(Instant.ofEpochMilli(session.expiresAt()));
     }
 
-    public static String codeMessage(String code, String username) {
-        return "Login code: " + code + " (valid 5 minutes, one use). On the web page enter the username "
-                + username + " and this code.";
+    public static String codeMessage(String code) {
+        return "Login code: " + code + " (valid 5 minutes, one use). Enter it on the web page.";
     }
 
     private boolean purgeExpired(long now) {
         return sessions.removeIf(s -> now >= s.session.expiresAt);
-    }
-
-    private static String key(String username) {
-        return username == null ? "" : username.trim().toLowerCase(Locale.ROOT);
     }
 
     private static String digest(String token) {

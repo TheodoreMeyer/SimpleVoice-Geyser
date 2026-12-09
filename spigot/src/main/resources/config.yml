@@ -109,8 +109,8 @@ server:
 
     # default: password
     # password: browsers log in with the password set by /svg pswd.
-    # token: players run /svg token in game for a one-time code; the browser trades it for a saved login.
-    # Only one method is active at a time.
+    # token: players run /svg token new in game for a one-time code; the browser trades it for a saved login and asks no username.
+    # both: either works; /svg pswd and /svg token exist only for the methods that are on.
     auth-type: password
 
     # default: 7

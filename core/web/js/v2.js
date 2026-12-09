@@ -19,17 +19,21 @@ try {
 
 await SvgLang.loadWebConfig();
 setFloodgateUsernamePrefix(SvgLang.webBranding.floodgateUsernamePrefix);
-if (SvgLang.webBranding.authType === "token") {
+if (SvgLang.webBranding.authType !== "password") {
+    const tokenOnly = SvgLang.webBranding.authType === "token";
     const secretLabel = document.querySelector('label[for="password"]');
     const secretInput = document.getElementById("password");
-    secretLabel?.setAttribute("svg-lang", "codeInput");
+    const usernameField = document.getElementById("username");
+    secretLabel?.setAttribute("svg-lang", tokenOnly ? "codeInput" : "codeOrPasswordInput");
     secretInput?.setAttribute("svg-lang-placeholder", "codePlaceholder");
     secretInput?.removeAttribute("required");
-    secretInput?.setAttribute("autocomplete", "one-time-code");
-    secretInput?.setAttribute("inputmode", "numeric");
+    if (tokenOnly) {
+        secretInput?.setAttribute("autocomplete", "one-time-code");
+        usernameField?.removeAttribute("required");
+        usernameField?.closest(".joinField")?.setAttribute("hidden", "");
+    }
     const saved = SvgWebSocket.savedLogin();
-    const usernameField = document.getElementById("username");
-    if (saved && usernameField) {
+    if (saved?.username && usernameField) {
         usernameField.value = saved.username;
     }
 }

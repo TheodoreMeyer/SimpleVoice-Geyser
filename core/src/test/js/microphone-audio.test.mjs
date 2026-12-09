@@ -182,7 +182,7 @@ test("a rejected login is fatal, shows the server message and never opens a sock
     assert.equal(messages.at(-1).msg, "access denied: invalid username or password.");
 });
 
-test("token mode trades a code for a saved login, reconnects with the token and forgets a rejected one", async t => {
+test("token mode needs no username: trades a code for a saved login, reconnects with the token and forgets a rejected one", async t => {
     const f = await opusFixture(t);
     const store = new Map();
     const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
@@ -200,14 +200,15 @@ test("token mode trades a code for a saved login, reconnects with the token and 
     const settle = async () => { for (let i = 0; i < 50; i++) await Promise.resolve(); };
     const lastBody = () => JSON.parse(f.fetchCalls.at(-1).init.body);
 
-    f.setLogin({ok: true, ticket: "ticket.sig", token: "saved-token"});
-    f.client.connect("test-player", "123456", () => {});
+    f.setLogin({ok: true, ticket: "ticket.sig", token: "saved-token", username: "test-player"});
+    f.client.connect("", "K7M2Q9XD", () => {});
     await settle();
-    assert.equal(lastBody().code, "123456");
+    assert.equal(lastBody().code, "K7M2Q9XD");
     assert.equal(lastBody().password, undefined);
     assert.equal(lastBody().token, undefined);
     assert.equal(JSON.parse(store.get("svg.savedLogin")).token, "saved-token");
     assert.equal(f.client.lastCredentials.password, "");
+    assert.equal(f.client.lastCredentials.username, "test-player");
 
     f.setLogin({ok: true, ticket: "ticket.sig"});
     await f.reconnect();
@@ -215,11 +216,41 @@ test("token mode trades a code for a saved login, reconnects with the token and 
     assert.equal(lastBody().code, undefined);
 
     f.setLogin({ok: false, message: "Access Denied"});
-    f.client.connect("test-player", "", () => {});
+    f.client.connect("", "", () => {});
     await settle();
     assert.equal(lastBody().token, "saved-token");
     assert.equal(store.has("svg.savedLogin"), false);
     assert.equal(f.client.fatalAuthError, true);
+});
+
+test("both mode sends what was typed as a password and a code, and the saved login when nothing was typed", async t => {
+    const f = await opusFixture(t);
+    const store = new Map([["svg.savedLogin", JSON.stringify({token: "saved-token"})]]);
+    const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        writable: true,
+        value: {getItem: key => store.get(key) ?? null, setItem: (key, v) => store.set(key, v), removeItem: key => store.delete(key)}
+    });
+    SvgLang.webBranding.authType = "both";
+    t.after(() => {
+        SvgLang.webBranding.authType = "password";
+        if (original) Object.defineProperty(globalThis, "localStorage", original);
+        else delete globalThis.localStorage;
+    });
+    const settle = async () => { for (let i = 0; i < 50; i++) await Promise.resolve(); };
+    const lastBody = () => JSON.parse(f.fetchCalls.at(-1).init.body);
+
+    f.client.connect("test-player", "typed-secret", () => {});
+    await settle();
+    assert.equal(lastBody().password, "typed-secret");
+    assert.equal(lastBody().code, "typed-secret");
+    assert.equal(lastBody().token, undefined);
+
+    f.client.connect("test-player", "", () => {});
+    await settle();
+    assert.equal(lastBody().token, "saved-token");
+    assert.equal(lastBody().password, undefined);
 });
 
 test("obsolete capability probes and acknowledgements cannot alter a replacement encoder", async t => {
