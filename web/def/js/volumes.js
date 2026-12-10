@@ -5,9 +5,10 @@ import {
     onVolumesChange,
     setMaster,
     setOther,
-    setPlayer
-} from "../../lib/js/audio/receive-volumes.js";
-import {mcHeadsUrl, SKIN_FALLBACK} from "../../lib/js/skin-url.js";
+    setPlayer,
+    mcHeadsUrl,
+    SKIN_FALLBACK
+} from "./svg-api.js";
 
 const DEFAULT_AVATAR = SKIN_FALLBACK;
 const AVATAR_SIZE = 48;

@@ -1,19 +1,25 @@
-import {Logger} from "../../lib/js/utils/logger.js";
+import {
+    Logger,
+    DEFAULT_VAD_START,
+    Event as SvgEvent,
+    getPrefs,
+    setMaster,
+    isDeafened,
+    toggleDeafen,
+    createHandoffPayload,
+    takeHandoffCredentials
+} from "./svg-api.js";
 import {SvgLang} from "./utils/lang.js";
 import {bindPasswordReveal} from "./utils/password-reveal.js";
 import {PttController} from "./ptt.js";
-import {SvgAudio} from "../../lib/js/audio/audio.js";
 import {AdjustVolumesUI} from "./volumes.js";
 import {GroupsUI} from "./groups.js";
 import {ScreenRouter} from "./screens.js";
-import {getPrefs, setMaster, isDeafened, toggleDeafen} from "../../lib/js/audio/receive-volumes.js";
 import {hidePlayerIdentity, showPlayerIdentity} from "./player-identity.js";
 import {setPopoutHandoffProvider} from "./theme.js";
-import {createHandoffPayload, takeHandoffCredentials} from "../../lib/js/session-handoff.js";
 
 /**
- * @import {SvgUIOptions} from "./utils/internal-types.js"
- * @import {PttElements} from "../../lib/js/utils/types.js"
+ * @import {SvgUIOptions, PttElements} from "./utils/internal-types.js"
  */
 
 const VAD_SLIDER_KEY = "svgVadSensitivity";
@@ -63,9 +69,8 @@ export class SvgUI {
      * @param {SvgUIOptions} options
      */
     constructor(options = {}) {
-        this.webSocketController = options.webSocketController;
+        this.client = options.client;
         this.audioRuntime = options.audioRuntime;
-        this.audioController = options.audioController;
 
         this.form = options.form;
         this.audio = options.audio;
@@ -74,14 +79,14 @@ export class SvgUI {
 
         this.pttController = null;
         this.screenRouter = null;
-        this._lastVadStart = SvgAudio.DEFAULT_VAD_START;
+        this._lastVadStart = DEFAULT_VAD_START;
         /** Smoothed energy for the VAD meter (EMA). */
         this._smoothedVadEnergy = 0;
     }
 
     /**
      * Map sensitivity slider (1=most sensitive … 100=least) to VAD thresholds.
-     * Midpoint 50 uses {@link SvgAudio.DEFAULT_VAD_START}; curve is gentler at the noisy end.
+     * Midpoint 50 uses {@link DEFAULT_VAD_START}; curve is gentler at the noisy end.
      * @param {number} slider
      * @returns {{start: number, stop: number}}
      */
@@ -90,7 +95,7 @@ export class SvgUI {
         const t = (clamped - 1) / 99;
         // 0.3 … ~3.0 — less extreme than the old 0.25…4 curve so mid stays usable
         const mult = 0.3 * Math.pow(10, t);
-        const start = SvgAudio.DEFAULT_VAD_START * mult;
+        const start = DEFAULT_VAD_START * mult;
         const stop = start * 0.5;
         return { start, stop };
     }
@@ -115,7 +120,7 @@ export class SvgUI {
             speakers,
             available,
             reason
-        } = await this.audioController.getAudioDevices();
+        } = await this.client.getAudioDevices();
 
         micSelect.innerHTML = "";
         speakerSelect.innerHTML = "";
@@ -196,7 +201,7 @@ export class SvgUI {
         ) {
             speakerSelect.value = savedSpeaker;
 
-            await this.audioController.setOutputDevice(savedSpeaker);
+            await this.client.setOutputDevice(savedSpeaker);
         }
 
         this.#renderDeviceLists();
@@ -301,12 +306,12 @@ export class SvgUI {
 
     #leaveVoice() {
         // Cancel pending wait or leave a full session (open socket and/or waiting flag).
-        if (!this.webSocketController.isConnected()
-                && !this.webSocketController.isWaitingForMinecraft()) {
+        if (!this.client.isConnected()
+                && !this.client.isWaitingForMinecraft()) {
             return;
         }
-        this.webSocketController.disconnect();
-        this.audioController.stopMic();
+        this.client.disconnect();
+        this.client.stopMic();
         this.pttController?.reset();
         this.screenRouter?.reset();
         this.groupsUI?.reset();
@@ -378,7 +383,7 @@ export class SvgUI {
             joinOpenSpeaker: this.screens.joinOpenSpeaker
         });
 
-        this.audioController.setMicIndicator(micIndicator);
+        this.client.setMicIndicator(micIndicator);
         this.#initMicSettingsControls({
             vadEnergyBar,
             vadMarker,
@@ -411,9 +416,9 @@ export class SvgUI {
             createTypeSelect: this.screens.createGroupType,
             createTypeHintEl: this.screens.createGroupTypeHint,
             createSubmitBtn: this.screens.createGroupSubmit,
-            joinGroup: (name, password) => this.webSocketController.joinGroup(name, password),
-            leaveGroup: () => this.webSocketController.leaveGroup(),
-            createGroup: (name, password, type) => this.webSocketController.createGroup(name, password, type),
+            joinGroup: (name, password) => this.client.joinGroup(name, password),
+            leaveGroup: () => this.client.leaveGroup(),
+            createGroup: (name, password, type) => this.client.createGroup(name, password, type),
             openGroupMenu: () => {
                 const cur = this.screenRouter?.current();
                 if (cur === "create-group" || cur === "group-password") {
@@ -428,8 +433,8 @@ export class SvgUI {
             openPasswordScreen: () => this.screenRouter?.show("group-password")
         });
         this.groupsUI.init();
-        this.webSocketController.addEventListener(
-            "groups",
+        this.client.registerEvent(
+            SvgEvent.GROUPS,
             (data) => this.groupsUI.update(data),
             true
         );
@@ -488,14 +493,14 @@ export class SvgUI {
 
         this.pttController.init();
 
-        this.audioController.setTransmitModeProvider(
+        this.client.setTransmitModeProvider(
             () =>
                 this.pttController.isPttMode()
                     ? "ptt"
                     : "voice"
         );
 
-        this.audioController.setPttActiveProvider(
+        this.client.setPttActiveProvider(
             () =>
                 this.pttController.isPttActive()
         );
@@ -505,12 +510,12 @@ export class SvgUI {
 
                 // Only cancel when fully joined or actively waiting — an open WS alone
                 // (handshake in flight) must not swallow the first Join click.
-                if (this.webSocketController.shouldCancelJoinAction()) {
+                if (this.client.shouldCancelJoinAction()) {
                     this.#leaveVoice();
                     return;
                 }
 
-                this.webSocketController.connect(usernameInput.value,
+                this.client.connect(usernameInput.value,
                     passwordInput.value,
 
                     async (status) => {
@@ -535,12 +540,12 @@ export class SvgUI {
                                 status.uuid
                             );
                             SvgLang.setElement(joinButton, "joinBtnConnectedLabel");
-                            const runtime = this.audioController.getAudioRuntime();
+                            const runtime = this.client.getAudioRuntime();
 
                             if (runtime.canCaptureMic) {
 
                                 try {
-                                    await this.audioController.startMic(micSelect.value);
+                                    await this.client.startMic(micSelect.value);
                                 } catch (error) {
                                     console.error(error);
 
@@ -574,7 +579,7 @@ export class SvgUI {
         muteBtn.addEventListener("click",
             () => {
 
-                const muted = this.audioController.toggleMute();
+                const muted = this.client.toggleMute();
 
                 this.pttController.setMuted(muted);
 
@@ -614,7 +619,7 @@ export class SvgUI {
                     speakerSelect.value
                 );
 
-                await this.audioController.setOutputDevice(
+                await this.client.setOutputDevice(
                     speakerSelect.value
                 );
                 this.#renderDeviceLists();
@@ -626,8 +631,8 @@ export class SvgUI {
 
                 localStorage.setItem("preferredMic", micSelect.value);
 
-                if (this.webSocketController.isConnected()) {
-                    const runtime = this.audioController.getAudioRuntime();
+                if (this.client.isConnected()) {
+                    const runtime = this.client.getAudioRuntime();
 
                     if (!runtime.canCaptureMic) {
                         Logger.debug(
@@ -637,7 +642,7 @@ export class SvgUI {
                     }
 
                     try {
-                        await this.audioController.switchMic(micSelect.value);
+                        await this.client.switchMic(micSelect.value);
                     } catch (error) {
                         console.error("Failed to switch microphone", error);
                         Logger.log("Failed to switch microphone. The previous microphone remains active.");
@@ -649,7 +654,7 @@ export class SvgUI {
 
         const runtime =
             this.audioRuntime ||
-            this.audioController.getAudioRuntime();
+            this.client.getAudioRuntime();
 
         if (runtime?.degradedReason) {
             Logger.log(
@@ -659,7 +664,7 @@ export class SvgUI {
 
         // Pop-out: hand off the live session (no password in the URL).
         setPopoutHandoffProvider(() => {
-            const creds = this.webSocketController?.lastCredentials;
+            const creds = this.client.getLastCredentials();
             if (!creds?.username) {
                 return null;
             }
@@ -667,7 +672,7 @@ export class SvgUI {
         });
 
         const handoff = await takeHandoffCredentials();
-        if (handoff?.username && !this.webSocketController.isConnected()) {
+        if (handoff?.username && !this.client.isConnected()) {
             usernameInput.value = handoff.username;
             passwordInput.value = handoff.password || "";
             formEl.requestSubmit();
@@ -718,7 +723,7 @@ export class SvgUI {
         const applySensitivity = () => {
             const { start, stop } = SvgUI.sensitivityToThresholds(Number(vadSlider.value));
             this._lastVadStart = start;
-            this.audioController.setVadThreshold(start, stop);
+            this.client.setVadThreshold(start, stop);
             localStorage.setItem(VAD_SLIDER_KEY, vadSlider.value);
             this.#updateVadMarker(vadMarker, start);
         };
@@ -746,7 +751,7 @@ export class SvgUI {
                 const showWarn = !gainAuto && db > GAIN_WARN_DB;
                 gainWarnEl.classList.toggle("dev-hidden", !showWarn);
             }
-            this.audioController.setInputGainDb(db);
+            this.client.setInputGainDb(db);
             localStorage.setItem(GAIN_DB_KEY, String(savedGainDb));
             localStorage.setItem(GAIN_AUTO_KEY, gainAuto ? "1" : "0");
         };
@@ -787,7 +792,7 @@ export class SvgUI {
         applySensitivity();
         syncGainUi();
 
-        this.audioController.setEnergyCallback((energy) => {
+        this.client.setEnergyCallback((energy) => {
             this.#updateVadEnergyBar(vadEnergyBar, energy);
         });
     }

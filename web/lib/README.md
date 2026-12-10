@@ -1,21 +1,24 @@
 # SVG web protocol library (`web/lib`)
 
-UI-independent SimpleVoice-Geyser browser client: WebSocket protocol, audio capture/playback, and a small event bus for custom frontends.
+UI-independent SimpleVoice-Geyser browser client: WebSocket protocol, audio capture/playback, and a public event API for custom frontends.
 
-The default UI shipped with the plugin lives in [`../def`](../def).
+Gradle task `bundleWebAssets` (root) compiles this tree with **esbuild** into a single browser file **`svg.js`** (+ source map) shipped at jar `web/svg.js`. Audio worklets stay unbundled at `web/audio/microphone.js` and `web/audio/speaker.js`.
+
+The default UI shipped with the plugin lives in [`../def`](../def) and loads `/svg.js` only (no deep imports into this folder).
 
 ## Minimal custom UI
 
 ```html
+<script src="/svg.js"></script>
 <script type="module">
-  import { SvgClient, Event, CallableEvent } from "/lib/js/client.js";
+  const { Event, CallableEvent } = SvgClient;
 
-  const client = new SvgClient({ chat: { /* optional chat DOM bits */ } });
+  const client = new SvgClient();
   client.registerEvent(Event.LEAVE_VC, () => console.log("left voice"));
   client.registerEvent(CallableEvent.ON_JOIN, (status) => console.log("joined", status));
   await client.start();
-  // Then call client.webSocketController.connect(username, password, ...)
+  client.connect(username, password, (status) => { /* … */ });
 </script>
 ```
 
-Events: see [`js/events.js`](js/events.js).
+Public surface: `SvgClient` instance methods plus statics `Event`, `CallableEvent`, `Logger`, `DisconnectPolicy`, skin/volume/gamepad/handoff helpers. See `js/client.js` and `js/events.js`.

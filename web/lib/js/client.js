@@ -1,36 +1,47 @@
 import {SvgWebSocket} from "./websocket.js";
 import {SvgAudio} from "./audio/audio.js";
-import {ChatLogger} from "./utils/logger.js";
+import {Logger} from "./utils/logger.js";
 import {CallableEvent, Event} from "./events.js";
 import {onSpeakingChange, onVolumesChange} from "./audio/receive-volumes.js";
+import * as ReceiveVolumes from "./audio/receive-volumes.js";
+import * as SkinUrl from "./skin-url.js";
+import * as Gamepad from "./gamepad.js";
+import * as SessionHandoff from "./session-handoff.js";
 
 /**
- * @import {SvgClientOptions} from "./utils/types.js"
+ * @import {SvgClientOptions, AudioRuntime} from "./utils/types.js"
  */
 
 export {Event, CallableEvent};
 
+const PUBLIC_EVENT_NAMES = new Set([
+    ...Object.values(Event),
+    ...Object.values(CallableEvent)
+]);
+
 /**
  * UI-independent SVG protocol client (audio + websocket).
- * Default UI lives under {@code web/def/} and hooks in via {@link #registerEvent}.
+ * Default UI loads {@code /svg.js} and uses only this public surface.
  *
  * @example
- * const client = new SvgClient({ chat: {...} });
- * client.registerEvent(Event.LEAVE_VC, () => { ... });
+ * const client = new SvgClient();
+ * client.registerEvent(SvgClient.Event.LEAVE_VC, () => { ... });
  * await client.start();
- * client.callEvent(CallableEvent.ON_JOIN, { username });
+ * client.connect(username, password, onStatus);
  */
 export class SvgClient {
 
     /**
-     * @param {SvgClientOptions} options
+     * @param {SvgClientOptions} [options]
      */
     constructor(options = {}) {
+        /** @private */
         this.audioController = null;
+        /** @type {AudioRuntime|null} */
         this.audioRuntime = null;
         this.options = options;
+        /** @private */
         this.webSocketController = null;
-        this.chatLogger = null;
         /** @type {Map<string, Set<Function>>} */
         this.#hostListeners = new Map();
         this.#wired = false;
@@ -40,21 +51,13 @@ export class SvgClient {
     #wired;
 
     /**
-     * Initializes audio + websocket only. Mount your own UI afterwards.
+     * Initializes audio + websocket only. Mount UI afterwards.
      *
      * @returns {Promise<void>}
      */
     async start() {
         this.audioController = new SvgAudio();
         this.webSocketController = new SvgWebSocket(this.audioController);
-
-        this.chatLogger =
-            new ChatLogger(
-                this.options.chat,
-                this.webSocketController
-            );
-
-        this.chatLogger.init();
 
         try {
             this.audioRuntime = await this.audioController.initAudio();
@@ -70,9 +73,9 @@ export class SvgClient {
     }
 
     /**
-     * Subscribe to a client/protocol event.
+     * Subscribe to a public client/protocol event (descriptor only).
      *
-     * @param {string} eventName {@link Event} value or raw websocket bus name
+     * @param {string} eventName {@link Event} / {@link CallableEvent} value
      * @param {Function} handler
      * @param {boolean} [persistsAfterConnection=true]
      */
@@ -80,15 +83,30 @@ export class SvgClient {
         if (typeof handler !== "function") {
             return;
         }
+        if (!PUBLIC_EVENT_NAMES.has(eventName)) {
+            console.warn(`SvgClient.registerEvent: unknown public event "${eventName}"`);
+            return;
+        }
         if (!this.#hostListeners.has(eventName)) {
             this.#hostListeners.set(eventName, new Set());
         }
         this.#hostListeners.get(eventName).add(handler);
 
-        if (!this.webSocketController) {
+        // Public Event.* values are bridged via #emitHost after start();
+        // host listeners always persist across connect().
+        void persistsAfterConnection;
+    }
+
+    /**
+     * @param {string} eventName
+     * @param {Function} handler
+     */
+    unregisterEvent(eventName, handler) {
+        const listeners = this.#hostListeners.get(eventName);
+        if (!listeners) {
             return;
         }
-        this.#attachToTransport(eventName, handler, persistsAfterConnection);
+        listeners.delete(handler);
     }
 
     /**
@@ -98,6 +116,10 @@ export class SvgClient {
      * @param {*} [payload]
      */
     callEvent(eventName, payload) {
+        if (!PUBLIC_EVENT_NAMES.has(eventName)) {
+            console.warn(`SvgClient.callEvent: unknown public event "${eventName}"`);
+            return;
+        }
         const listeners = this.#hostListeners.get(eventName);
         if (!listeners) {
             return;
@@ -111,6 +133,157 @@ export class SvgClient {
         }
     }
 
+    // --- WebSocket façade ---
+
+    /**
+     * @param {string} username
+     * @param {string} password
+     * @param {Function} [onStatusChange]
+     */
+    connect(username, password, onStatusChange) {
+        this.webSocketController?.connect(username, password, onStatusChange);
+    }
+
+    disconnect() {
+        this.webSocketController?.disconnect();
+    }
+
+    /** @returns {boolean} */
+    isConnected() {
+        return !!this.webSocketController?.isConnected();
+    }
+
+    /** @returns {boolean} */
+    isWaitingForMinecraft() {
+        return !!this.webSocketController?.isWaitingForMinecraft();
+    }
+
+    /** @returns {boolean} */
+    shouldCancelJoinAction() {
+        return !!this.webSocketController?.shouldCancelJoinAction();
+    }
+
+    /** @returns {{username: string, password: string}|null} */
+    getLastCredentials() {
+        return this.webSocketController?.lastCredentials ?? null;
+    }
+
+    /**
+     * @param {string} msg
+     */
+    sendChat(msg) {
+        this.webSocketController?.sendChat(msg);
+    }
+
+    /**
+     * @param {string} name
+     * @param {string} [password]
+     */
+    joinGroup(name, password) {
+        this.webSocketController?.joinGroup(name, password);
+    }
+
+    leaveGroup() {
+        this.webSocketController?.leaveGroup();
+    }
+
+    /**
+     * @param {string} name
+     * @param {string} [password]
+     * @param {string} [type]
+     */
+    createGroup(name, password, type) {
+        this.webSocketController?.createGroup(name, password, type);
+    }
+
+    // --- Audio façade ---
+
+    /** @returns {AudioRuntime|null} */
+    getAudioRuntime() {
+        return this.audioRuntime || this.audioController?.getAudioRuntime() || null;
+    }
+
+    /** @returns {Promise<{mics: MediaDeviceInfo[], speakers: MediaDeviceInfo[]}>} */
+    getAudioDevices() {
+        return this.audioController.getAudioDevices();
+    }
+
+    /**
+     * @param {string} deviceId
+     * @returns {Promise<void>}
+     */
+    setOutputDevice(deviceId) {
+        return this.audioController.setOutputDevice(deviceId);
+    }
+
+    /**
+     * @param {string} [deviceId]
+     * @returns {Promise<void>}
+     */
+    startMic(deviceId) {
+        return this.audioController.startMic(deviceId);
+    }
+
+    /**
+     * @param {string} [deviceId]
+     * @returns {Promise<void>}
+     */
+    switchMic(deviceId) {
+        return this.audioController.switchMic(deviceId);
+    }
+
+    stopMic() {
+        this.audioController?.stopMic();
+    }
+
+    /** @returns {boolean} */
+    toggleMute() {
+        return this.audioController.toggleMute();
+    }
+
+    /**
+     * @param {HTMLElement|null} el
+     */
+    setMicIndicator(el) {
+        this.audioController?.setMicIndicator(el);
+    }
+
+    /**
+     * @param {() => string} provider
+     */
+    setTransmitModeProvider(provider) {
+        this.audioController?.setTransmitModeProvider(provider);
+    }
+
+    /**
+     * @param {() => boolean} provider
+     */
+    setPttActiveProvider(provider) {
+        this.audioController?.setPttActiveProvider(provider);
+    }
+
+    /**
+     * @param {number} start
+     * @param {number} stop
+     */
+    setVadThreshold(start, stop) {
+        this.audioController?.setVadThreshold(start, stop);
+    }
+
+    /**
+     * @param {number} db
+     */
+    setInputGainDb(db) {
+        this.audioController?.setInputGainDb(db);
+    }
+
+    /**
+     * @param {(energy: number) => void} cb
+     */
+    setEnergyCallback(cb) {
+        this.audioController?.setEnergyCallback(cb);
+    }
+
     #wireBuiltinEvents() {
         if (this.#wired || !this.webSocketController) {
             return;
@@ -119,7 +292,6 @@ export class SvgClient {
 
         this.webSocketController.addEventListener("statusChange", (status) => {
             this.#emitHost(Event.STATUS_CHANGE, status);
-            // shortcut: map common leave/close codes; expand when custom UIs need finer leave reasons
             if (status?.reason === "left the game"
                 || status?.code === 4003
                 || status?.code === 1000
@@ -140,34 +312,6 @@ export class SvgClient {
 
         onSpeakingChange((payload) => this.#emitHost(Event.SPEAKING_CHANGE, payload));
         onVolumesChange((payload) => this.#emitHost(Event.VOLUMES_CHANGE, payload));
-
-        // Attach any listeners registered before start().
-        for (const [eventName, handlers] of this.#hostListeners) {
-            for (const handler of handlers) {
-                this.#attachToTransport(eventName, handler, true);
-            }
-        }
-    }
-
-    #attachToTransport(eventName, handler, persistsAfterConnection) {
-        const wsEvents = new Set([
-            Event.STATUS_CHANGE,
-            Event.MESSAGE,
-            Event.VOICE_PLAYERS,
-            Event.GROUPS,
-            "statusChange",
-            "message",
-            "voicePlayers",
-            "groups"
-        ]);
-        if (wsEvents.has(eventName) && this.webSocketController) {
-            const busName = eventName === Event.STATUS_CHANGE ? "statusChange"
-                : eventName === Event.MESSAGE ? "message"
-                    : eventName === Event.VOICE_PLAYERS ? "voicePlayers"
-                        : eventName === Event.GROUPS ? "groups"
-                            : eventName;
-            this.webSocketController.addEventListener(busName, handler, persistsAfterConnection);
-        }
     }
 
     #emitHost(eventName, payload) {
@@ -183,4 +327,40 @@ export class SvgClient {
             }
         }
     }
+}
+
+// --- Public static surface (also available as SvgClient.* after /svg.js) ---
+
+SvgClient.Event = Event;
+SvgClient.CallableEvent = CallableEvent;
+SvgClient.Logger = Logger;
+SvgClient.DisconnectPolicy = SvgWebSocket.DisconnectPolicy;
+SvgClient.DEFAULT_VAD_START = SvgAudio.DEFAULT_VAD_START;
+SvgClient.DEFAULT_VAD_STOP = SvgAudio.DEFAULT_VAD_STOP;
+
+SvgClient.SKIN_FALLBACK = SkinUrl.SKIN_FALLBACK;
+SvgClient.setFloodgateUsernamePrefix = SkinUrl.setFloodgateUsernamePrefix;
+SvgClient.mcHeadsUrl = SkinUrl.mcHeadsUrl;
+SvgClient.resolveSkinIdentifier = SkinUrl.resolveSkinIdentifier;
+
+SvgClient.getPrefs = ReceiveVolumes.getPrefs;
+SvgClient.setMaster = ReceiveVolumes.setMaster;
+SvgClient.isDeafened = ReceiveVolumes.isDeafened;
+SvgClient.toggleDeafen = ReceiveVolumes.toggleDeafen;
+SvgClient.setOther = ReceiveVolumes.setOther;
+SvgClient.setPlayer = ReceiveVolumes.setPlayer;
+SvgClient.getPlayerPercent = ReceiveVolumes.getPlayerPercent;
+SvgClient.getVolumeRows = ReceiveVolumes.getVolumeRows;
+SvgClient.isSpeaking = ReceiveVolumes.isSpeaking;
+SvgClient.onSpeakingChange = ReceiveVolumes.onSpeakingChange;
+SvgClient.onVolumesChange = ReceiveVolumes.onVolumesChange;
+
+SvgClient.getConnectedGamepad = Gamepad.getConnectedGamepad;
+SvgClient.getGamepadButtonName = Gamepad.getGamepadButtonName;
+
+SvgClient.createHandoffPayload = SessionHandoff.createHandoffPayload;
+SvgClient.takeHandoffCredentials = SessionHandoff.takeHandoffCredentials;
+
+if (typeof globalThis !== "undefined") {
+    globalThis.SvgClient = SvgClient;
 }

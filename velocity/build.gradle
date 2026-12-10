@@ -45,7 +45,9 @@ tasks.processResources {
         )
     }
 
-    from(rootProject.layout.projectDirectory.dir("web")) {
+    dependsOn(rootProject.bundleWebAssetsTask)
+
+    from(rootProject.layout.projectDirectory.dir("web/def")) {
         into("web")
         filesMatching("**/*.html") {
             filter { line ->
@@ -63,6 +65,10 @@ tasks.processResources {
                 )
             }
         }
+    }
+
+    from(rootProject.layout.buildDirectory.dir("web-bundle")) {
+        into("web")
     }
 }
 

@@ -24,7 +24,7 @@ import java.util.jar.JarFile;
 public final class ProxyWebFileManager {
 
     private static final String RESOURCE_ROOT = "web/";
-    private static final String ENTRY_HTML = "def/index.html";
+    private static final String ENTRY_HTML = "index.html";
     private static final String VERSIONING_FILE = ".versioning";
     private static final String PLUGIN_BUILD_KEY = "_svg_plugin_build_id";
 
