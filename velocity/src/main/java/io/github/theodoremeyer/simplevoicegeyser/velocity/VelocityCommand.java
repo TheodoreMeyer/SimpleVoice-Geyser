@@ -4,26 +4,30 @@ import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.command.CommandExecuteEvent;
 import com.velocitypowered.api.proxy.Player;
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthTokens;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.geyser.GeyserForms;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.data.ProxyPasswordStore;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.sender.VelocityPlayer;
 import net.kyori.adventure.text.Component;
 
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * Intercepts {@code /svg} on Velocity via {@link CommandExecuteEvent} only
  * (no CommandManager registration), so backend {@code /svg} commands and
  * tab-complete keep working through the proxy.
  * <p>
- * Handles proxy password store + {@code /svg reload}. Other player subcommands
+ * Handles proxy password store, {@code /svg token} login codes + {@code /svg reload}. Other player subcommands
  * are forwarded to the backend.
  */
 public final class VelocityCommand {
 
     private static final String ROOT_COMMAND = "svg";
     private static final String PASSWORD_SUBCOMMAND = "pswd";
+    private static final String TOKEN_SUBCOMMAND = "token";
     private static final String RELOAD_SUBCOMMAND = "reload";
+    private static final String UNKNOWN_SUBCOMMAND = "Unknown subcommand. Try /svg help";
 
     private final VelocityPlugin plugin;
     private final ProxyPasswordStore passwordStore;
@@ -65,10 +69,21 @@ public final class VelocityCommand {
 
         // Bare /svg: Bedrock form on proxy, otherwise forward to backend.
         if (args.length == 1) {
-            if (bedrockPasswordForms != null && bedrockPasswordForms.openBedrockPasswordForm(player)) {
+            if (plugin.authMode().password() && bedrockPasswordForms != null
+                    && bedrockPasswordForms.openBedrockPasswordForm(player)) {
                 event.setResult(CommandExecuteEvent.CommandResult.denied());
             } else {
                 event.setResult(CommandExecuteEvent.CommandResult.forwardToServer());
+            }
+            return;
+        }
+
+        if (TOKEN_SUBCOMMAND.equalsIgnoreCase(args[1])) {
+            event.setResult(CommandExecuteEvent.CommandResult.denied());
+            if (plugin.authMode().token()) {
+                handleTokenCommand(new VelocityPlayer(player), args);
+            } else {
+                player.sendMessage(Component.text(UNKNOWN_SUBCOMMAND));
             }
             return;
         }
@@ -81,6 +96,11 @@ public final class VelocityCommand {
 
         // Password commands belong to the proxy auth store.
         event.setResult(CommandExecuteEvent.CommandResult.denied());
+
+        if (!plugin.authMode().password()) {
+            player.sendMessage(Component.text(UNKNOWN_SUBCOMMAND));
+            return;
+        }
 
         if (args.length == 2
                 && bedrockPasswordForms != null
@@ -116,6 +136,42 @@ public final class VelocityCommand {
         }
         if (result.message() != null && !result.message().isBlank()) {
             source.sendMessage(Component.text("[SVG] " + result.message()));
+        }
+    }
+
+    private void handleTokenCommand(VelocityPlayer player, String[] args) {
+        AuthTokens tokens = plugin.getAuthTokens();
+        String action = args.length >= 3 ? args[2] : null;
+
+        if ("new".equalsIgnoreCase(action)) {
+            player.sendMessage(AuthTokens.codeMessage(tokens.newCode(player.getUniqueId(), player.getName())));
+        } else if ("list".equalsIgnoreCase(action)) {
+            List<AuthTokens.Session> sessions = tokens.list(player.getUniqueId());
+            if (sessions.isEmpty()) {
+                player.sendMessage("No saved browser logins.");
+            }
+            for (int i = 0; i < sessions.size(); i++) {
+                player.sendMessage(AuthTokens.describe(i + 1, sessions.get(i)));
+            }
+        } else if ("revoke".equalsIgnoreCase(action) && args.length >= 4) {
+            int number = "all".equalsIgnoreCase(args[3]) ? 0 : parseNumber(args[3]);
+            if (number < 0) {
+                player.sendMessage("Usage: /svg token revoke <number|all>");
+                return;
+            }
+            int removed = tokens.revoke(player.getUniqueId(), number);
+            player.sendMessage(removed == 0 ? "No such saved login." : "Removed " + removed + " saved login(s).");
+        } else {
+            player.sendMessage("Usage: /svg token <new | list | revoke <number|all>>");
+        }
+    }
+
+    private static int parseNumber(String text) {
+        try {
+            int n = Integer.parseInt(text);
+            return n >= 1 ? n : -1;
+        } catch (NumberFormatException e) {
+            return -1;
         }
     }
 

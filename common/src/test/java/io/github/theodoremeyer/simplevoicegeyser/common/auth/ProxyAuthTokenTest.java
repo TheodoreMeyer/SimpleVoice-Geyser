@@ -15,6 +15,17 @@ class ProxyAuthTokenTest {
     private static final String SECRET = "test-secret";
 
     @Test
+    void carriesTheClientIdentityReportedAtLogin() {
+        UUID uuid = UUID.randomUUID();
+        String token = ProxyAuthToken.create(uuid, "player", SECRET, Duration.ofMinutes(1), "Svg-App", "0.2.0", "abc");
+        ProxyAuthToken.Claims claims = ProxyAuthToken.validate(token, SECRET);
+        assertEquals(uuid, claims.uuid());
+        assertEquals("Svg-App", claims.clientType());
+        assertEquals("0.2.0", claims.clientVersion());
+        assertEquals("abc", claims.clientBuild());
+    }
+
+    @Test
     void acceptsEachValidTokenOnlyOnce() {
         String token = ProxyAuthToken.create(UUID.randomUUID(), "player", SECRET, Duration.ofMinutes(1));
         assertNotNull(ProxyAuthToken.validate(token, SECRET));

@@ -4,6 +4,7 @@ import com.velocitypowered.api.event.player.ServerConnectedEvent;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.api.proxy.server.ServerInfo;
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.ProxyAuthToken;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.impl.data.VelocityConfigFile;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.proxy.PlayerState;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.proxy.ProxySessionManager;
@@ -102,13 +103,17 @@ public class VelocityRoutingTest {
 
     @Test
     void supportedTransferUsesExplicitOrDefaultRouteAndPreservesBrowser() throws Exception {
-        BlockingQueue<String> joins = new LinkedBlockingQueue<>();
+        BlockingQueue<List<String>> offered = new LinkedBlockingQueue<>();
         Server server = new Server(new InetSocketAddress("127.0.0.1", 0));
         ServletContextHandler context = new ServletContextHandler();
         context.setContextPath("/");
         server.setHandler(context);
         JettyWebSocketServletContainerInitializer.configure(context, (servlet, container) ->
-                container.addMapping("/ws", (request, response) -> new Destination(joins)));
+                container.addMapping("/ws", (request, response) -> {
+                    response.setAcceptedSubProtocol("svg");
+                    offered.add(request.getSubProtocols());
+                    return new Destination();
+                }));
         try {
             server.start();
             String url = "ws://127.0.0.1:" + ((ServerConnector) server.getConnectors()[0]).getLocalPort() + "/ws";
@@ -118,7 +123,14 @@ public class VelocityRoutingTest {
                     f.config.set("clients.test2.url", url);
                     f.transfer(destination);
                     assertTrue(f.state.isOn(url));
-                    assertNotNull(joins.poll(3, TimeUnit.SECONDS));
+                    List<String> subprotocols = offered.poll(3, TimeUnit.SECONDS);
+                    assertNotNull(subprotocols);
+                    assertEquals("svg", subprotocols.get(0));
+                    ProxyAuthToken.Claims ticket = ProxyAuthToken.validate(subprotocols.get(1), f.secret);
+                    assertNotNull(ticket);
+                    assertEquals(f.uuid, ticket.uuid());
+                    assertEquals("0.2.0", ticket.clientVersion());
+                    for (int i = 0; i < 30 && !f.backendClosed; i++) Thread.sleep(100);
                     assertTrue(f.browserOpen);
                     assertTrue(f.backendClosed);
                     assertSame(f.socket, f.manager.getActiveSession(f.uuid));
@@ -131,12 +143,8 @@ public class VelocityRoutingTest {
 
     @WebSocket
     public static final class Destination {
-        private final BlockingQueue<String> joins;
-        Destination(BlockingQueue<String> joins) { this.joins = joins; }
         @OnWebSocketMessage
-        public void onMessage(String text) {
-            if ("join".equals(new JSONObject(text).optString("type"))) joins.add(text);
-        }
+        public void onMessage(String text) {}
     }
 
     private final class Fixture implements AutoCloseable {
@@ -145,10 +153,12 @@ public class VelocityRoutingTest {
         final VelocityPlugin plugin = new VelocityPlugin(null, LoggerFactory.getLogger("routing-test"), directory);
         final VelocityConfigFile config;
         final ProxySessionManager manager = new ProxySessionManager(plugin);
-        final ProxyWebSocket socket = new ProxyWebSocket(plugin);
+        final String secret = UUID.randomUUID().toString();
+        final ProxyWebSocket socket = new ProxyWebSocket(plugin,
+                new ProxyAuthToken.Claims(uuid, "test-player", 0L, "nonce", "Web", "0.2.0", "build"));
         final PlayerState state;
         boolean browserOpen = true;
-        boolean backendClosed;
+        volatile boolean backendClosed;
         int closeCode;
         int forwardedAudio;
 
@@ -165,7 +175,7 @@ public class VelocityRoutingTest {
                     }}
                     """);
             config = new VelocityConfigFile(directory.toFile());
-            config.set("proxy.shared-secret", UUID.randomUUID().toString());
+            config.set("proxy.shared-secret", secret);
             set(plugin, "configFile", config);
             set(plugin, "sessionManager", manager);
             RemoteEndpoint remote = proxy(RemoteEndpoint.class, (p, method, args) -> {
@@ -183,9 +193,9 @@ public class VelocityRoutingTest {
                 }
                 default -> null;
             });
-            socket.onConnect(browser);
+            set(socket, "session", browser);
             state = new PlayerState(browser, plugin, uuid, "test-player");
-            state.setJoinRequest(new JSONObject().put("type", "join"));
+            state.setLogin(new ProxyAuthToken.Claims(uuid, "test-player", 0L, "nonce", "Web", "0.2.0", "build"));
             set(state, "backendUrl", "ws://127.0.0.1:8002/ws");
             java.net.http.WebSocket backend = proxy(java.net.http.WebSocket.class, (p, method, args) -> {
                 if (method.getName().equals("sendClose")) backendClosed = true;

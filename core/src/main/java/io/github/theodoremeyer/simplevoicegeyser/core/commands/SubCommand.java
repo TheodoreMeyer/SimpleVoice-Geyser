@@ -18,4 +18,8 @@ public interface SubCommand {
      */
     boolean execute(CommandArgs args);
 
+    default boolean enabled() {
+        return true;
+    }
+
 }

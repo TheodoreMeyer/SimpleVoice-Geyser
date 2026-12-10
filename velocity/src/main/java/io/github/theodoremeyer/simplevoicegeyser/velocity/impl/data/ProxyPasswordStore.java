@@ -18,6 +18,8 @@ import java.util.function.Supplier;
  */
 public final class ProxyPasswordStore {
 
+    private static final String UNKNOWN_USER_HASH = BCrypt.hashpw("unknown", BCrypt.gensalt(12));
+
     private final File file;
     private final Logger logger;
     private final Supplier<String> floodgatePrefix;
@@ -150,20 +152,14 @@ public final class ProxyPasswordStore {
      */
     public synchronized boolean validatePassword(String username, String password, UUID expectedUuid) {
         UUID uuid = getUUID(username);
-        if (expectedUuid == null || !expectedUuid.equals(uuid)) {
-            return false;
-        }
-        if (uuid == null) {
-            return false;
-        }
-
-        JSONObject entry = data.optJSONObject(uuid.toString());
-        if (entry == null) {
-            return false;
-        }
-
-        String hash = entry.optString("passwordHash", null);
+        JSONObject entry = uuid == null ? null : data.optJSONObject(uuid.toString());
+        String hash = entry == null ? null : entry.optString("passwordHash", null);
         if (hash == null || hash.isBlank()) {
+            // Same bcrypt cost as a real check so an unknown user is not timing-distinguishable.
+            BCrypt.checkpw(password, UNKNOWN_USER_HASH);
+            return false;
+        }
+        if (expectedUuid == null || !expectedUuid.equals(uuid)) {
             return false;
         }
 

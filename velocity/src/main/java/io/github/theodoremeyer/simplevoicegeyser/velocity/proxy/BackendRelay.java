@@ -1,5 +1,6 @@
 package io.github.theodoremeyer.simplevoicegeyser.velocity.proxy;
 
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.LoginSubprotocol;
 import org.eclipse.jetty.websocket.api.Session;
 import org.slf4j.Logger;
 
@@ -30,7 +31,7 @@ public final class BackendRelay {
     private final AtomicLong connectionIdCounter = new AtomicLong();
     private volatile WebSocket backendSocket;
     private volatile long currentConnectionId;
-    private volatile String joinPayload;
+    private volatile String ticket;
     private volatile String capabilitiesPayload;
 
     /** One chain for every outbound frame: java.net.http permits only one pending send. */
@@ -62,21 +63,22 @@ public final class BackendRelay {
     }
 
     /**
-     * Open a WebSocket connection to a backend and forward the join payload to it.
+     * Open a WebSocket connection to a backend, presenting the login ticket in the subprotocol list.
      * Any previous connection is invalidated; its socket is closed if it completes later.
      *
-     * @param backendUrl  WebSocket URL of the backend to connect to
-     * @param joinPayload JSON join message sent to the backend once connected, or {@code null}
+     * @param backendUrl WebSocket URL of the backend to connect to
+     * @param ticket     single-use login ticket for this connection
      */
-    public void connect(String backendUrl, String joinPayload) {
+    public void connect(String backendUrl, String ticket) {
         long id;
         synchronized (this) {
-            this.joinPayload = joinPayload;
+            this.ticket = ticket;
             id = connectionIdCounter.incrementAndGet();
             currentConnectionId = id;
         }
         HTTP_CLIENT.newWebSocketBuilder()
                     .connectTimeout(CONNECT_TIMEOUT)
+                    .subprotocols(LoginSubprotocol.LABEL, ticket)
                     .buildAsync(URI.create(backendUrl), new Listener(id))
                     .whenComplete((socket, error) -> {
                         synchronized (BackendRelay.this) {
@@ -103,7 +105,6 @@ public final class BackendRelay {
                                     logger.debug("Failed to close previous backend websocket cleanly", e);
                                 }
                             }
-                            if (joinPayload != null && !joinPayload.isBlank()) sendText(socket, joinPayload, id);
                             if (capabilitiesPayload != null && !capabilitiesPayload.isBlank()) sendText(socket, capabilitiesPayload, id);
                         }
                     });
@@ -111,12 +112,12 @@ public final class BackendRelay {
 
     /**
      * Switch to a different backend without closing the browser session.
-     * Re-sends the stored join and capability payloads on the new connection.
+     * Presents the current ticket and re-sends the stored capabilities payload on the new connection.
      *
      * @param newBackendUrl WebSocket URL of the backend to switch to
      */
     public synchronized void reconnect(String newBackendUrl) {
-        connect(newBackendUrl, joinPayload);
+        connect(newBackendUrl, ticket);
     }
 
     /**
@@ -159,21 +160,21 @@ public final class BackendRelay {
         // Invalidate any in-flight connect() so a late handshake cannot
         // assign backendSocket / send join after the browser session is gone.
         currentConnectionId = connectionIdCounter.incrementAndGet();
-        joinPayload = null;
+        ticket = null;
         capabilitiesPayload = null;
         closeBackend(code, reason);
         closeClient(code, reason);
     }
 
     /**
-     * Replace the join payload sent when (re)connecting to a backend.
+     * Replace the ticket presented when (re)connecting to a backend.
      *
-     * @param payload new JSON join payload, or {@code null} to clear it
+     * @param newTicket fresh single-use ticket
      */
-    public void updateJoinPayload(String payload) { joinPayload = payload; }
+    public void updateTicket(String newTicket) { ticket = newTicket; }
 
     /**
-     * Replace the capabilities payload sent after the join payload.
+     * Replace the capabilities payload sent right after the backend connection opens.
      *
      * @param payload new JSON capabilities payload, or {@code null} to clear it
      */

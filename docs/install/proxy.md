@@ -34,7 +34,7 @@ A reverse proxy such as Caddy or Nginx takes the public HTTPS address and forwar
 3. Reload Caddy.
 4. Check it: open `https://voice.example.com`. The voice page loads, and the browser asks for the microphone when you join.
 
-If the page loads but joining fails, the proxy is probably not forwarding WebSocket upgrades.
+If the page loads but joining fails, the proxy is probably not forwarding WebSocket upgrades. It must also pass the `Sec-WebSocket-Protocol` header through unchanged, because the sign-in ticket travels in it. Caddy and Nginx do this by default.
 
 {% dropdownStart Using Nginx instead of Caddy %}
 

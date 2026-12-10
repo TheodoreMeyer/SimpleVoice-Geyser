@@ -14,7 +14,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Signed short-lived token used by the proxy to authenticate a browser session to a backend.
+ * Signed short-lived single-use login ticket. A backend or the proxy mints it after checking a
+ * credential; the WebSocket upgrade then carries only this ticket (see {@link LoginSubprotocol}).
  */
 public final class ProxyAuthToken {
 
@@ -33,8 +34,12 @@ public final class ProxyAuthToken {
      * @param username  username of the player the token was issued for
      * @param expiresAt epoch second at which the token expires
      * @param nonce     random value unique to this token issuance
+     * @param clientType    client kind reported at login ({@code Web} or {@code Svg-App}), or empty
+     * @param clientVersion server release the client was built for, or empty
+     * @param clientBuild   client build id, or empty
      */
-    public record Claims(UUID uuid, String username, long expiresAt, String nonce) {}
+    public record Claims(UUID uuid, String username, long expiresAt, String nonce,
+                         String clientType, String clientVersion, String clientBuild) {}
 
     /**
      * Create a new signed, short-lived proxy auth token for a player session.
@@ -46,6 +51,11 @@ public final class ProxyAuthToken {
      * @return the signed token as {@code base64url(payload) + "." + base64url(signature)}
      */
     public static String create(UUID uuid, String username, String secret, Duration ttl) {
+        return create(uuid, username, secret, ttl, "", "", "");
+    }
+
+    public static String create(UUID uuid, String username, String secret, Duration ttl,
+                                String clientType, String clientVersion, String clientBuild) {
         long now = Instant.now().getEpochSecond();
         JSONObject payload = new JSONObject();
         payload.put("uuid", uuid.toString());
@@ -53,6 +63,9 @@ public final class ProxyAuthToken {
         payload.put("iat", now);
         payload.put("exp", now + Math.max(1, ttl.getSeconds()));
         payload.put("nonce", randomNonce());
+        payload.put("ct", clientType == null ? "" : clientType);
+        payload.put("cv", clientVersion == null ? "" : clientVersion);
+        payload.put("cb", clientBuild == null ? "" : clientBuild);
 
         String payloadB64 = B64.encodeToString(payload.toString().getBytes(StandardCharsets.UTF_8));
         String sigB64 = B64.encodeToString(sign(payloadB64, secret));
@@ -112,7 +125,10 @@ public final class ProxyAuthToken {
                     UUID.fromString(payload.getString("uuid")),
                     payload.optString("username", ""),
                     exp,
-                    payload.optString("nonce", "")
+                    payload.optString("nonce", ""),
+                    payload.optString("ct", ""),
+                    payload.optString("cv", ""),
+                    payload.optString("cb", "")
             );
             if (claims.nonce().isBlank()) {
                 return null;

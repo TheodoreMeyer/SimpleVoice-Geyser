@@ -3,11 +3,13 @@ package io.github.theodoremeyer.simplevoicegeyser.core.server.packets;
 import de.maxhenkel.voicechat.api.Group;
 import de.maxhenkel.voicechat.api.VoicechatConnection;
 import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.ProxyAuthToken;
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 import io.github.theodoremeyer.simplevoicegeyser.core.api.sender.SvgPlayer;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.SvgConnection;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth.AuthException;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth.AuthResponse;
+import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth.ConnectionAuthenticator;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth.PendingJoinWaiter;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.compatibility.ClientCompatibilityResult;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.compatibility.ClientCompatibilityValidator;
@@ -21,30 +23,26 @@ import java.time.Duration;
 import java.util.UUID;
 
 /**
- * Handles the Join Packet from the Client
+ * Starts the voice session for a socket whose login ticket was already redeemed at the upgrade.
  */
-public final class JoinPacket implements Packet {
+public final class SessionJoin {
 
-    /**
-     * No Arg Constructor
-     */
-    public JoinPacket() {}
+    private SessionJoin() {}
 
-    @Override
-    public String getType() {
-        return "join";
-    }
-
-    @Override
-    public void handle(JettyWebSocket socket, JSONObject json) {
+    public static void start(JettyWebSocket socket, ConnectionAuthenticator.Redeemed ticket) {
+        ProxyAuthToken.Claims claims = ticket.claims();
 
         SvgCore.getLogger().debug("WebSocket: Join attempt #"
                 + socket.addJoinAttempt() + " from "
                 + socket.getSession().getRemoteAddress());
 
+        JSONObject clientInfo = new JSONObject().put("clientType", new JSONObject()
+                .put("type", claims.clientType())
+                .put("serverVersion", claims.clientVersion())
+                .put("serverBuild", claims.clientBuild()));
         boolean requireLatest = Boolean.TRUE.equals(SvgCore.getConfig().REQUIRE_LATEST.get());
         ClientCompatibilityResult compatibility = ClientCompatibilityValidator.validate(
-                json,
+                clientInfo,
                 SvgCore.VERSION,
                 ClientTypePolicy.fromConfig(SvgCore.getConfig()),
                 requireLatest
@@ -66,28 +64,19 @@ public final class JoinPacket implements Packet {
                         + clientIdentity.toLogString()
         );
 
-        if (socket.getConnection() != null) {
-            socket.getConnection().sendError("Already authenticated.", false);
-            return;
-        }
-
-        String username = json.optString("username", "").trim();
-        String password = json.optString("password", "");
-        String proxyToken = json.optString("proxyToken", "");
-
-        // A proxy token is only an alternative to password authentication.  A
-        // supplied password must never be silently bypassed by a token.
-        AuthResponse response = JettyWebSocket.AUTHENTICATOR.authenticate(
+        String username = claims.username();
+        AuthResponse response = JettyWebSocket.AUTHENTICATOR.admit(
+                claims.uuid(),
                 username,
-                password,
-                password.isBlank() ? proxyToken : ""
+                ticket.proxied()
         );
         if (!response.success()) {
             socket.sendRaw(
                     ConnectionStates.MessageType.ERROR,
                     "Authentication failed: " + response.message(),
-                    false
+                    true
             );
+            closeSession(socket, ConnectionStates.DisconnectCodes.FATAL_ERROR.getCode(), "auth_rejected");
             return;
         }
 
@@ -99,7 +88,7 @@ public final class JoinPacket implements Packet {
         completeJoin(socket, response.uuid(), response.player(), username, clientIdentity);
     }
 
-    private void beginPendingJoin(
+    private static void beginPendingJoin(
             JettyWebSocket socket,
             UUID uuid,
             String username,
@@ -194,7 +183,7 @@ public final class JoinPacket implements Packet {
                 });
     }
 
-    private void completeJoin(
+    private static void completeJoin(
             JettyWebSocket socket,
             UUID uuid,
             SvgPlayer player,
@@ -229,8 +218,6 @@ public final class JoinPacket implements Packet {
             );
             return;
         }
-
-        JettyWebSocket.AUTHENTICATOR.markJoinSuccess(username);
 
         VoicechatConnection vcConnection =
                 SvgCore.getBridge().getVcServerApi().getConnectionOf(uuid);
@@ -286,11 +273,11 @@ public final class JoinPacket implements Packet {
         );
     }
 
-    private void closeCompatibilityFailure(JettyWebSocket socket, ClientCompatibilityResult compatibility) {
+    private static void closeCompatibilityFailure(JettyWebSocket socket, ClientCompatibilityResult compatibility) {
         closeSession(socket, compatibility.closeCode(), compatibility.closeReason());
     }
 
-    private void closeSession(JettyWebSocket socket, int code, String reason) {
+    private static void closeSession(JettyWebSocket socket, int code, String reason) {
         Session session = socket.getSession();
 
         if (session == null || !session.isOpen()) {

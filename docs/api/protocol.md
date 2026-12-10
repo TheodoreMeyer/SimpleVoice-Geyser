@@ -10,23 +10,25 @@ This page documents the websocket client/server packet flow, from 0.1.3 on. It c
 
 ## Connection
 
-The browser connects to the websocket endpoint relative to the loaded web UI path:
+A client signs in over HTTP first and then opens the websocket with the ticket it received. Both endpoints are relative to the loaded web UI path:
 
 ```text
-ws://host[:port]/ws
-wss://host[:port]/ws
+http[s]://host[:port]/auth
+ws[s]://host[:port]/ws
 ```
 
-When the web UI is served from a subpath, the websocket URL is resolved relative to that subpath.
+When the web UI is served from a subpath, both URLs are resolved relative to that subpath.
 
 Examples:
 
-| Web UI URL                   | Websocket URL                |
-|------------------------------|------------------------------|
-| `https://voice.example.com/` | `wss://voice.example.com/ws` |
-| `https://example.com/svg/`   | `wss://example.com/svg/ws`   |
+| Web UI URL                   | Login URL                      | Websocket URL                |
+|------------------------------|--------------------------------|------------------------------|
+| `https://voice.example.com/` | `https://voice.example.com/auth` | `wss://voice.example.com/ws` |
+| `https://example.com/svg/`   | `https://example.com/svg/auth` | `wss://example.com/svg/ws`   |
 
-Use `wss://` for public deployments. Browsers may restrict microphone access on insecure contexts.
+Use `wss://` and `https://` for public deployments. Browsers may restrict microphone access on insecure contexts.
+
+A reverse proxy in front of the plugin must forward the `Sec-WebSocket-Protocol` header in both directions, or every connection fails.
 
 ## Message Types
 
@@ -34,12 +36,12 @@ The protocol uses two websocket message classes:
 
 | Direction        | Message class | Purpose                                            |
 |------------------|---------------|----------------------------------------------------|
-| Client to server | JSON text     | Join, capabilities, chat                           |
+| Client to server | JSON text     | Capabilities, chat, groups                         |
 | Server to client | JSON text     | Status, errors, chat, capabilities acknowledgement |
 | Client to server | Binary        | Microphone audio                                   |
 | Server to client | Binary        | Opus audio in the framed packet format             |
 
-## Join Form And Join Packets
+## Login
 
 The browser web UI and Android app both collect:
 
@@ -48,15 +50,12 @@ The browser web UI and Android app both collect:
 | `username` | Bedrock username or server-recognized player name        |
 | `password` | Voice password configured through `/svg pswd [password]` |
 
-Compatibility validation runs before username/password authentication.
+The password only ever travels in the body of `POST /auth`. The websocket carries a short-lived ticket instead, so the password never appears in a websocket handshake and the join packet no longer exists.
 
-### Web Join
-
-Browser assets are served by the plugin build, so web joins identify the built-in client and include the exact generated build id:
+### POST /auth
 
 ```json
 {
-  "type": "join",
   "username": "PlayerName",
   "password": "password-value",
   "clientType": {
@@ -67,30 +66,55 @@ Browser assets are served by the plugin build, so web joins identify the built-i
 }
 ```
 
-The browser build id identifies the built artifact. Compatibility is based on `serverVersion`, not an exact Git hash match.
-
-### Svg-App Join
-
-Native Android app releases are independent from plugin commit hashes, so Svg-App joins target the project/server version instead of the browser build id:
+Browser assets are served by the plugin build, so web logins identify the built-in client and include the generated build id. Native Android app releases are independent from plugin commit hashes, so Svg-App logins target the project/server version instead and omit `serverBuild`:
 
 ```json
 {
-  "type": "join",
-  "username": "PlayerName",
-  "password": "password-value",
-  "clientType": {
-    "type": "Svg-App",
-    "serverVersion": "<SvgCore.VERSION>"
-  }
+  "type": "Svg-App",
+  "serverVersion": "<SvgCore.VERSION>"
 }
 ```
 
-Client type fields:
+Responses are JSON with `Cache-Control: no-store`:
+
+| Status | Body                                  | Meaning                                                                        |
+|--------|---------------------------------------|--------------------------------------------------------------------------------|
+| `200`  | `{"ok": true, "ticket": "..."}`       | Credentials accepted. The ticket is valid for 60 seconds and works once.       |
+| `401`  | `{"ok": false, "message": "..."}`     | Unknown user, wrong password, or the account is locked after repeated failures. |
+| `400`  | `{"ok": false, "message": "..."}`     | Malformed body, or `clientType` is missing or not an object.                   |
+| `413`  | `{"ok": false, "message": "..."}`     | Body larger than 4 KiB.                                                        |
+
+An unknown user and a wrong password return the same message. Failures are counted per username and lock the account for the configured duration.
+
+### Token login
+
+`GET /svg-web-config.json` reports `"authType"` as `password`, `token` or `both`. In `token` mode `/auth` ignores `password` and needs no `username`. In `both` mode it accepts a password with a username, or a `code` or `token` without one. The token fields are:
+
+| Field   | Meaning                                                                                  |
+|---------|------------------------------------------------------------------------------------------|
+| `code`  | Eight-character one-time code from `/svg token new`. Valid 5 minutes, one use.            |
+| `token` | Long-lived token returned by an earlier code login.                                       |
+
+A successful login returns `"username"`, and a `code` login also returns `"token": "..."`, which the client stores and sends as `token` on later visits and reconnects. The server keeps only a digest of it. A token expires after `token-lifetime-days` (default 7) or when the player runs `/svg token revoke`. A wrong or expired code or token returns `401`.
+
+### Opening the websocket
+
+The ticket is offered as the second entry of the websocket subprotocol list. This is the only way a client authenticates, because browsers cannot set headers on a websocket:
+
+```js
+new WebSocket("wss://voice.example.com/ws", ["svg", ticket]);
+```
+
+The server accepts the upgrade only when the ticket is present, correctly signed, unexpired and unused. A missing, invalid, expired or reused ticket is answered with HTTP `403` before the handshake, and a browser then only sees close code `1006`. The server always answers with the fixed label `svg` and never echoes the ticket. A client that offers subprotocols fails the handshake if the response names none of them, so the label is required.
+
+Behind a Velocity proxy the browser logs in to the proxy, and the proxy opens its own websocket to the backend with a separate ticket signed with `proxy.shared_secret`.
+
+Login fields:
 
 | Field                      | Meaning                                    | Validation                                           |
 |----------------------------|--------------------------------------------|------------------------------------------------------|
 | `clientType.type`          | Client family identifier.                  | Required string. Supported values: `Web`, `Svg-App`. |
-| `clientType.serverVersion` | Project/server version targeted by client. | Required string for structured client joins.         |
+| `clientType.serverVersion` | Project/server version targeted by client. | Required string for structured client logins.        |
 | `clientType.serverBuild`   | Browser build id targeted by built-in Web. | Required for `Web`; optional for `Svg-App`.          |
 
 `clientType` describes the client family. Release compatibility is controlled by `client.require-latest`: `true` requires the exact `major.minor.patch`; `false` accepts the same `major.minor` line. The build id is diagnostic identification and is not matched exactly.
@@ -108,21 +132,19 @@ client:
 
 When `isBlackList` is `true`, listed client types are rejected. When `false`, only listed client types are accepted. The default blocks nothing.
 
-Validation order:
+Validation order after the websocket opens (the identity comes from the ticket):
 
 | Condition                                            | Result                                                                    |
 |------------------------------------------------------|---------------------------------------------------------------------------|
-| No `clientType`                                      | Server sends an error and closes with `4005` / `invalid_client_info`.     |
-| Web client has no `serverBuild` identifier           | Server sends an error and closes with `4008` / `update_required`.         |
-| `clientType` is not an object                        | Server sends an error and closes with `4005` / `invalid_client_info`.     |
 | Missing or blank `clientType.type`                   | Server sends an error and closes with `4005` / `invalid_client_info`.     |
 | Unknown or config-blocked `clientType.type`          | Server sends an error and closes with `4005` / `unsupported_client_type`. |
+| Web client has no `serverBuild` identifier           | Server sends an error and closes with `4008` / `update_required`.         |
 | Client has a missing or incompatible `serverVersion` | Server sends an error and closes with `4008` / `update_required`.         |
-| Invalid username/password                            | Server sends an error after compatibility succeeds.                       |
-| Player is not allowed to use the web voice bridge    | Server sends an error after compatibility succeeds.                       |
+| Player is not allowed to use the web voice bridge    | Server sends a fatal error and closes with `4004` / `auth_rejected`.      |
+| Player is not online yet                             | Server sends a waiting status and waits up to `client.vctimeout` seconds. |
 | Successful authentication                            | Server creates the voice bridge connection and sends a status message.    |
 
-The server stores validated client identity for diagnostics, but it must not log passwords or complete join packets.
+The server stores validated client identity for diagnostics, but it must not log passwords or tickets.
 
 Successful join response:
 
@@ -380,17 +402,18 @@ Empty `password` = no join lock; a non-empty password requires the password to j
 | `require-latest=true`                                        | Exact `major.minor.patch`; Git hash does not need to match.   |
 | `require-latest=false`                                       | Same `major.minor`; patch and Git build may differ.           |
 | Missing Opus microphone encoding or Opus decoding capability | Session is rejected; there is no fallback codec or transport. |
-| Unknown client type or missing session identity              | Session is rejected before authentication.                    |
+| Unknown client type or missing session identity              | Session is rejected before joining.                           |
 
 ## Local Manual Testing Checklist
 
-- Web join with a compatible `clientType.serverVersion` joins successfully regardless of Git hash.
+- Web login with a compatible `clientType.serverVersion` joins successfully regardless of Git hash.
+- A websocket opened without a ticket, with a bad ticket, or with a ticket used twice is rejected with HTTP `403`.
 - Client with incompatible release version is rejected with `4008` / `update_required`.
-- Svg-App join with `clientType.type = "Svg-App"` and matching `serverVersion` reaches normal authentication without browser build.
-- Svg-App wrong password follows the existing authentication failure path.
+- Svg-App login with `clientType.type = "Svg-App"` and matching `serverVersion` joins without a browser build.
+- Svg-App wrong password is answered with `401` by `/auth`.
 - Client release mismatch receives `4008` / `update_required`.
-- Malformed or old Android metadata receives `4005` and does not reach authentication.
-- Client type blacklist and whitelist modes reject the expected client types before authentication.
+- Malformed or old Android metadata is rejected by `/auth` or closed with `4005`.
+- Client type blacklist and whitelist modes reject the expected client types before joining.
 - Authenticated Svg-App client sends `capabilities` and receives `capabilities_ack`.
 - Svg-App chat send/receive works after authentication.
 - Client Opus capability report receives `capabilities_ack`; missing required capabilities are rejected.

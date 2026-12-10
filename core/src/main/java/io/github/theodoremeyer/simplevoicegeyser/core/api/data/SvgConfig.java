@@ -152,6 +152,12 @@ public final class SvgConfig {
     public final ConfigKey<Integer> AUTH_LOCK_DURATION =
             new ConfigKey <>(this, "server.security.auth-lock-duration", 8);
 
+    public final ConfigKey<String> AUTH_TYPE =
+            new ConfigKey <>(this, "server.security.auth-type", "password");
+
+    public final ConfigKey<Integer> AUTH_TOKEN_LIFETIME_DAYS =
+            new ConfigKey <>(this, "server.security.token-lifetime-days", 7);
+
     /** Whether proxy token authentication is enabled for backends sitting behind a proxy. */
     public final ConfigKey<Boolean> PROXY_ENABLED =
             new ConfigKey <>(this, "proxy.enabled", false);
@@ -221,6 +227,8 @@ public final class SvgConfig {
             AUTH_FAILURE_DURATION,
             AUTH_LOCK_DURATION,
             MAX_AUTH_FAILURES,
+            AUTH_TYPE,
+            AUTH_TOKEN_LIFETIME_DAYS,
             PROXY_ENABLED,
             PROXY_CONTROL_URL,
             PROXY_SHARED_SECRET,
