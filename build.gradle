@@ -107,6 +107,7 @@ ext.applySvgRelocations = { task ->
     task.relocate("jakarta.servlet", "io.github.theodoremeyer.simplevoicegeyser.shadow.servlet")
     task.relocate("org.json", "io.github.theodoremeyer.simplevoicegeyser.shadow.json")
     task.relocate("org.mindrot", "io.github.theodoremeyer.simplevoicegeyser.shadow.mindrot")
+    task.relocate("org.yaml.snakeyaml", "io.github.theodoremeyer.simplevoicegeyser.shadow.snakeyaml")
     logger.info("Loaded relocations for", task)
 
 }

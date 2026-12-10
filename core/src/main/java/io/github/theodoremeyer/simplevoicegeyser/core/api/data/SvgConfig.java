@@ -7,14 +7,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Represents the configuration of the Simple Voice Geyser plugin, including server settings, client policies, and security options.
- * This class provides access to configuration keys and their default values, as well as methods to apply defaults to a configuration file.
+ * Typed accessors and defaults for Simple Voice Geyser configuration keys.
  */
 public final class SvgConfig {
 
     /**
-     * Canonical config defaults generated dynamically from registered config key definitions.
-     * @return map of dotted config paths to default values
+     * Defaults from compiled ConfigKey definitions (no file required).
+     *
+     * @return map of config path → default value
      */
     public static Map<String, Object> codeDefaults() {
         return new SvgConfig(null).getCodeDefaults();
@@ -35,8 +35,9 @@ public final class SvgConfig {
 
     /**
      * Get the associated config file
+     *
+     * @return backing config file on disk
      * @throws IllegalStateException if the config was initialized without a file
-     * @return the associated SvgFile instance
      */
     public SvgFile getFile() {
         if (file == null) {
@@ -49,42 +50,65 @@ public final class SvgConfig {
             new ConfigKey <>(this, "config-info", "This file is used to configure Simple Voice Geyser. " +
                     "For more information, see the wiki: https://theodoremeyer.github.io/projects/simplevoicegeyser/");
 
-    /** Voice chat client timeout in seconds. Documented but not enforced yet. */
+    /** Seconds to wait for the player to join Minecraft after web password auth. */
     public final ConfigKey<Integer> VC_TIMEOUT =
-            new ConfigKey <>(this, "client.vctimeout", 30);
+            new ConfigKey <>(this, "client.vctimeout", 60);
 
-    /** How long a connected web client may sit idle before its session is dropped, in minutes. */
+    /** Websocket idle timeout in minutes before Jetty closes the session. */
     public final ConfigKey<Integer> IDLE_TIMEOUT =
             new ConfigKey <>(this, "client.idletimeout", 2);
 
-    /** Whether clients must be connecting through Geyser (Bedrock) to use the voice server. */
+    /** When true, only Bedrock (Geyser) players may use the web client. */
     public final ConfigKey<Boolean> REQUIRE_BEDROCK =
             new ConfigKey <>(this, "client.requireBedrock", false);
 
-    /** Whether the configured emote can be used as a trigger to activate voice on Bedrock clients. */
+    /** Whether the join flow uses an emote prompt instead of plain status text. */
     public final ConfigKey<Boolean> USE_EMOTE =
             new ConfigKey <>(this, "client.useEmoteForSVG", true);
 
-    /**
-     * Whether {@link #CLIENT_ALLOWED_TYPES_LIST} acts as a blacklist ({@code true})
-     * or a whitelist ({@code false}).
-     */
+    /** Whether {@link #CLIENT_ALLOWED_TYPES_LIST} is a deny-list ({@code true}) or allow-list. */
     public final ConfigKey<Boolean> CLIENT_ALLOWED_TYPES_BLACKLIST =
             new ConfigKey<>(this, "client.allowedTypes.isBlackList", true);
 
-    /** Client types allowed (whitelist) or blocked (blacklist) by the client type policy. */
+    /** Client type identifiers subject to the allowed-types policy. */
     public final ConfigKey<List<String>> CLIENT_ALLOWED_TYPES_LIST =
             new ConfigKey<>(this, "client.allowedTypes.list", List.of());
 
-    /** Whether chat sent from the web client is enabled. */
+    /**
+     * When {@code true} (default), Svg-App must send {@code clientType.serverVersion} equal to
+     * {@link SvgCore#VERSION}. When {@code false}, the same major.minor is accepted (any patch).
+     */
+    public final ConfigKey<Boolean> REQUIRE_LATEST =
+            new ConfigKey<>(this, "client.require-latest", true);
+
+    /** ISO 639-1 code used when the browser has no saved preferredLanguage (en, nl, pl, it, es). */
+    public final ConfigKey<String> WEB_DEFAULT_LANGUAGE =
+            new ConfigKey<>(this, "client.web.default-language", "en");
+
+    /** Display name shown on the join page hero / document title. */
+    public final ConfigKey<String> WEB_SERVER_NAME =
+            new ConfigKey<>(this, "client.web.server-name", "Simple Voice Chat");
+
+    /** Optional short subtitle under the server name (empty = hidden). */
+    public final ConfigKey<String> WEB_TAGLINE =
+            new ConfigKey<>(this, "client.web.tagline", "");
+
+    /**
+     * Default web UI theme for visitors without a saved preference ({@code dark} or {@code light}).
+     * Players can override locally; the choice is stored in browser localStorage.
+     */
+    public final ConfigKey<String> WEB_DEFAULT_THEME =
+            new ConfigKey<>(this, "client.web.default-theme", "light");
+
+    /** Enables mirroring Minecraft chat to authenticated web clients. */
     public final ConfigKey<Boolean> WEB_CHAT_ENABLED =
             new ConfigKey<>(this, "client.web-chat-enabled", true);
 
-    /** Whether players are shown an informational message about SimpleVoice-Geyser when they join. */
+    /** Whether the configured join instructions are sent to new players. */
     public final ConfigKey<Boolean> JOIN_MESSAGE_ENABLED =
             new ConfigKey<>(this, "client.join-message.enabled", true);
 
-    /** Lines shown to players on join while {@link #JOIN_MESSAGE_ENABLED} is on. */
+    /** Lines shown when {@link #JOIN_MESSAGE_ENABLED} is true. */
     public final ConfigKey<List<String>> JOIN_MESSAGE_TEXT =
             new ConfigKey<>(this, "client.join-message.text", List.of(
                     "This Server Uses SimpleVoice-Geyser.",
@@ -92,53 +116,41 @@ public final class SvgConfig {
                     "Then join Via the server's SVG website."
             ));
 
-    /** Whether the default voice group exists and can be joined. */
+    /** Auto-join new players into the configured default SVC group. */
     public final ConfigKey<Boolean> DEFAULT_GROUP_ENABLED =
-            new ConfigKey <>(this, "server.group.default.enabled", true);
+            new ConfigKey <>(this, "server.group.default.enabled", false);
 
-    /** Password required to join the default voice group. */
+    /** Password for the default group when enabled. */
     public final ConfigKey<String> DEFAULT_GROUP_PASSWORD =
             new ConfigKey <>(this, "server.group.default.password", "1a2b");
 
-    /** Whether players are placed into the default group automatically when they join via web. */
+    /** Force default-group join when a player authenticates via the web UI. */
     public final ConfigKey<Boolean> DEFAULT_GROUP_FORCE_ON_WEB_JOIN =
             new ConfigKey <>(this, "server.group.default.force-on-web-join", false);
 
-    /** TCP port the built-in web server listens on. */
+    /** HTTP port for the embedded Jetty server. */
     public final ConfigKey<Integer> PORT =
             new ConfigKey <>(this, "server.port", 8080);
 
-    /** Network address the built-in web server binds to (e.g. {@code 0.0.0.0} for all interfaces). */
+    /** Address Jetty binds to (use {@code 0.0.0.0} for all interfaces). */
     public final ConfigKey<String> BIND_ADDRESS =
             new ConfigKey <>(this, "server.bind-address", "0.0.0.0");
 
-    /** URL context path under which the web UI is served; always normalized to start with {@code /}. */
+    /** Servlet context path prefix for the web UI and websocket. */
     public final ConfigKey<String> CONTEXT_PATH =
             new ConfigKey <>(this, "server.context-path", "/");
 
-    /** Failed authentication attempts allowed within the failure window before the client is locked out. */
+    /** Failed password attempts allowed before temporary lockout. */
     public final ConfigKey<Integer> MAX_AUTH_FAILURES =
             new ConfigKey <>(this, "server.security.max-auth-failures", 5);
 
-    /** Length of the window in which failed auth attempts are counted, in minutes. */
+    /** Sliding window length in minutes for counting auth failures. */
     public final ConfigKey<Integer> AUTH_FAILURE_DURATION =
             new ConfigKey <>(this, "server.security.auth-fail-duration", 3);
 
-    /** How long a client stays locked out after exceeding {@link #MAX_AUTH_FAILURES}, in minutes. */
+    /** Lockout duration in minutes after too many auth failures. */
     public final ConfigKey<Integer> AUTH_LOCK_DURATION =
             new ConfigKey <>(this, "server.security.auth-lock-duration", 8);
-
-    /** Audio transport used for voice traffic ({@code svg-v2}, {@code legacy}, or {@code auto}). */
-    public final ConfigKey<String> AUDIO_TRANSPORT_MODE =
-            new ConfigKey <>(this, "server.audio.transport-mode", "svg-v2");
-
-    /** Whether legacy-only web clients may fall back to the deprecated LEGACY transport. */
-    public final ConfigKey<Boolean> AUDIO_ALLOW_LEGACY_FALLBACK =
-            new ConfigKey <>(this, "server.audio.allow-legacy-fallback", true);
-
-    /** Whether PCM microphone uploads are allowed for clients without Opus microphone encoding. Disabling this excludes those clients. */
-    public final ConfigKey<Boolean> AUDIO_MIC_ALLOW_LEGACY =
-            new ConfigKey<>(this, "server.audio.mic.allowLegacy", true);
 
     /** Whether proxy token authentication is enabled for backends sitting behind a proxy. */
     public final ConfigKey<Boolean> PROXY_ENABLED =
@@ -164,15 +176,23 @@ public final class SvgConfig {
     public final ConfigKey<Integer> PROXY_TOKEN_TTL_SECONDS =
             new ConfigKey <>(this, "proxy.token-ttl-seconds", 120);
 
-    /** Whether verbose debug logging is enabled. */
+    /** Enables verbose debug logging. */
     public final ConfigKey<Boolean> DEBUG =
             new ConfigKey <>(this, "debug", false);
 
-    /** Whether an update check runs against the project's release feed at startup. */
+    /** Whether startup checks GitHub for plugin updates. */
     public final ConfigKey<Boolean> UPDATE_CHECKER_ENABLED =
             new ConfigKey <>(this, "updatechecker.enable", true);
 
-    /** Version marker of the config schema; updated automatically on migration. */
+    /** Write a backup before mutating the live config file. */
+    public final ConfigKey<Boolean> CONFIG_BACKUPS_ENABLED =
+            new ConfigKey<>(this, ConfigBackupUtil.ENABLED_PATH, ConfigBackupUtil.DEFAULT_ENABLED);
+
+    /** Maximum rotated config backup files to retain. */
+    public final ConfigKey<Integer> CONFIG_BACKUPS_MAX_FILES =
+            new ConfigKey<>(this, ConfigBackupUtil.MAX_FILES_PATH, ConfigBackupUtil.DEFAULT_MAX_FILES);
+
+    /** Last-seen config schema / plugin version for migration. */
     public final ConfigKey<String> CONFIG_VERSION =
             new ConfigKey <>(this, "config-version", SvgCore.VERSION);
 
@@ -185,6 +205,11 @@ public final class SvgConfig {
             WEB_CHAT_ENABLED,
             CLIENT_ALLOWED_TYPES_BLACKLIST,
             CLIENT_ALLOWED_TYPES_LIST,
+            REQUIRE_LATEST,
+            WEB_DEFAULT_LANGUAGE,
+            WEB_SERVER_NAME,
+            WEB_TAGLINE,
+            WEB_DEFAULT_THEME,
             JOIN_MESSAGE_ENABLED,
             JOIN_MESSAGE_TEXT,
             DEFAULT_GROUP_ENABLED,
@@ -196,9 +221,6 @@ public final class SvgConfig {
             AUTH_FAILURE_DURATION,
             AUTH_LOCK_DURATION,
             MAX_AUTH_FAILURES,
-            AUDIO_TRANSPORT_MODE,
-            AUDIO_ALLOW_LEGACY_FALLBACK,
-            AUDIO_MIC_ALLOW_LEGACY,
             PROXY_ENABLED,
             PROXY_CONTROL_URL,
             PROXY_SHARED_SECRET,
@@ -206,12 +228,15 @@ public final class SvgConfig {
             PROXY_TOKEN_TTL_SECONDS,
             DEBUG,
             UPDATE_CHECKER_ENABLED,
+            CONFIG_BACKUPS_ENABLED,
+            CONFIG_BACKUPS_MAX_FILES,
             CONFIG_VERSION
     );
 
     /**
-     * Map of dotted config paths to default values generated dynamically from registered keys.
-     * @return map of dotted config paths to default values
+     * Map of every ConfigKey path to its compiled default value.
+     *
+     * @return ordered defaults for all registered keys
      */
     public Map<String, Object> getCodeDefaults() {
         Map<String, Object> defaults = new LinkedHashMap<>();
@@ -222,7 +247,7 @@ public final class SvgConfig {
     }
 
     /**
-     * Apply Defaults to the file if any are missing
+     * Adds missing keys, normalizes context path, and bumps {@link #CONFIG_VERSION} when needed.
      */
     public void applyDefaults() {
         SvgFile file = getFile();
@@ -279,7 +304,13 @@ public final class SvgConfig {
         }
     }
 
-    private static String normalizeContextPath(String contextPath) {
+    /**
+     * Normalizes servlet context path to a leading slash without trailing slash (except {@code /}).
+     *
+     * @param contextPath raw config value
+     * @return canonical context path
+     */
+    public static String normalizeContextPath(String contextPath) {
         if (contextPath == null) {
             return "/";
         }

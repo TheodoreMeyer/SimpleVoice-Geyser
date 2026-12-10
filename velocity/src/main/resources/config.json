@@ -15,8 +15,15 @@
     "bind_address": "0.0.0.0",
     "port": 8080,
     "transfer-timeout-seconds": 60,
+    "join-timeout-seconds": 60,
     "shared_secret": "GENERATED_ON_FIRST_START",
     "token-ttl-seconds": 120
+  },
+  "web": {
+    "default-language": "en",
+    "server-name": "Simple Voice Chat",
+    "tagline": "",
+    "default-theme": "light",
   },
   "ssl": {
     "type": "none",
@@ -25,5 +32,5 @@
       "key": "ssl/key.pem"
     }
   },
-  "config_version": "0.1.4"
+  "config_version": "0.2.0"
 }

@@ -3,13 +3,25 @@ package io.github.theodoremeyer.simplevoicegeyser.core.server.servlets;
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 
 import java.io.*;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URL;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.CodeSource;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Properties;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
+import java.util.stream.Stream;
 
 class FileManager {
 
@@ -17,6 +29,13 @@ class FileManager {
      * Root directory inside the JAR where static files are stored.
      */
     protected static final String RESOURCE_ROOT = "/web";
+
+    /**
+     * Entry HTML embeds {@code BUILD_ID}. We never wipe a customized
+     * {@code index.html}; instead {@link #syncEmbeddedBuildId(File, String)}
+     * patches only the build-id markers so joins stay in sync with the jar.
+     */
+    private static final String ENTRY_HTML = "index.html";
 
     /**
      * Local directory where web files are stored.
@@ -63,6 +82,10 @@ class FileManager {
     /**
      * Automatically extracts required web assets from the JAR
      * to the local file system on startup.
+     *
+     * <p>Extracts the full {@code /web/} tree (HTML/CSS/JS/images) so ES-module
+     * imports like {@code js/utils/lang.js} are always present on disk — not only
+     * a partial whitelist. Locally modified files are still preserved via versioning.</p>
      */
     void extractAssets() {
 
@@ -70,66 +93,26 @@ class FileManager {
         modifiedFiles.clear();
         outdatedFiles.clear();
 
-        extractResource(
-                "/web/css/styles.css",
-                "css/styles.css"
-        );
+        boolean pluginUpgraded = versioning.beginPluginUpgradeSync(SvgCore.BUILD_ID);
+        if (pluginUpgraded) {
+            SvgCore.getLogger().info(
+                    "[Web] Plugin build changed — syncing bundled web assets automatically "
+                            + "(customized files are still preserved)."
+            );
+        }
 
-        extractResource(
-                "/web/index.html",
-                "index.html"
-        );
-        extractResource(
-                "/web/css/v2.css",
-                "css/v2.css"
-        );
-        extractResource(
-                "/web/js/v2.js",
-                "js/v2.js"
-        );
+        int extracted = extractAllWebResources();
+        if (extracted == 0) {
+            SvgCore.getLogger().error(
+                    "[Web] Failed to discover bundled /web assets; UI modules may 404."
+            );
+        } else {
+            SvgCore.getLogger().info(
+                    "[Web] Processed " + extracted + " bundled web asset(s)."
+            );
+        }
 
-        extractResource(
-                "/web/images/v2/background.png",
-                "images/v2/background.png"
-        );
-        extractResource(
-                "/web/images/v2/alert-background.png",
-                "images/v2/alert-background.png"
-        );
-        extractResource(
-                "/web/images/v2/close.png",
-                "images/v2/close.png"
-        );
-        extractResource(
-                "/web/images/v2/mic.png",
-                "images/v2/mic.png"
-        );
-        extractResource(
-                "/web/images/v2/docs.png",
-                "images/v2/docs.png"
-        );
-        extractResource(
-                "/web/images/v2/bug-report.png",
-                "images/v2/bug-report.png"
-        );
-
-        extractResource(
-                "/web/images/flags-1x1/en.svg",
-                "images/flags-1x1/en.svg"
-        );
-        extractResource(
-                "/web/images/flags-1x1/pl.svg",
-                "images/flags-1x1/pl.svg"
-        );
-        extractResource(
-                "/web/images/flags-1x1/it.svg",
-                "images/flags-1x1/it.svg"
-        );
-        extractResource(
-                "/web/images/flags-1x1/es.svg",
-                "images/flags-1x1/es.svg"
-        );
-
+        versioning.finishPluginUpgradeSync(SvgCore.BUILD_ID);
         versioning.save();
 
         logModifiedFiles();
@@ -138,6 +121,140 @@ class FileManager {
                 "Loaded Override web files from "
                         + webDirectory.getAbsolutePath()
         );
+    }
+
+    /**
+     * Discovers every regular file under {@code /web/} in the plugin JAR (or
+     * exploded classpath) and runs {@link #extractResource(String, String)}.
+     *
+     * @return number of resources processed
+     */
+    private int extractAllWebResources() {
+        int fromJar = extractWebResourcesFromPluginJar();
+        if (fromJar > 0) {
+            return fromJar;
+        }
+        return extractWebResourcesFromClasspathRoot();
+    }
+
+    /**
+     * Walk the plugin JAR file for entries under {@code web/}.
+     */
+    private int extractWebResourcesFromPluginJar() {
+        CodeSource codeSource = FileManager.class.getProtectionDomain().getCodeSource();
+        if (codeSource == null || codeSource.getLocation() == null) {
+            return 0;
+        }
+
+        try {
+            URI location = codeSource.getLocation().toURI();
+            File jarFile = new File(location);
+            if (!jarFile.isFile()) {
+                return 0;
+            }
+
+            int count = 0;
+            try (JarFile jar = new JarFile(jarFile)) {
+                Enumeration<JarEntry> entries = jar.entries();
+                while (entries.hasMoreElements()) {
+                    JarEntry entry = entries.nextElement();
+                    if (entry.isDirectory()) {
+                        continue;
+                    }
+                    String name = entry.getName();
+                    if (!name.startsWith("web/") || name.equals("web/")) {
+                        continue;
+                    }
+                    // Skip internal versioning file if ever packaged
+                    if (name.endsWith("/.versioning") || name.equals("web/.versioning")) {
+                        continue;
+                    }
+                    String relative = name.substring("web/".length());
+                    if (relative.isEmpty()) {
+                        continue;
+                    }
+                    extractResource("/" + name, relative);
+                    count++;
+                }
+            }
+            return count;
+        } catch (URISyntaxException | IOException e) {
+            SvgCore.getLogger().warning(
+                    "[Web] Could not scan plugin JAR for web assets: " + e.getMessage()
+            );
+            return 0;
+        }
+    }
+
+    /**
+     * Fallback when running from an exploded classpath (e.g. IDE).
+     */
+    private int extractWebResourcesFromClasspathRoot() {
+        URL rootUrl = FileManager.class.getResource(RESOURCE_ROOT);
+        if (rootUrl == null) {
+            return 0;
+        }
+
+        try {
+            URI uri = rootUrl.toURI();
+            if ("jar".equalsIgnoreCase(uri.getScheme())) {
+                return extractWebResourcesFromJarUri(uri);
+            }
+
+            Path root = Path.of(uri);
+            int count = 0;
+            try (Stream<Path> walk = Files.walk(root)) {
+                for (Path path : (Iterable<Path>) walk.filter(Files::isRegularFile)::iterator) {
+                    String relative = root.relativize(path).toString().replace('\\', '/');
+                    if (relative.isEmpty() || relative.endsWith(".versioning")) {
+                        continue;
+                    }
+                    extractResource(RESOURCE_ROOT + "/" + relative, relative);
+                    count++;
+                }
+            }
+            return count;
+        } catch (URISyntaxException | IOException e) {
+            SvgCore.getLogger().warning(
+                    "[Web] Could not walk classpath /web tree: " + e.getMessage()
+            );
+            return 0;
+        }
+    }
+
+    private int extractWebResourcesFromJarUri(URI uri) throws IOException {
+        FileSystem fs = null;
+        boolean created = false;
+        try {
+            try {
+                fs = FileSystems.getFileSystem(uri);
+            } catch (Exception ignored) {
+                fs = FileSystems.newFileSystem(uri, Collections.emptyMap());
+                created = true;
+            }
+
+            Path root = fs.getPath(RESOURCE_ROOT);
+            if (!Files.exists(root)) {
+                return 0;
+            }
+
+            int count = 0;
+            try (Stream<Path> walk = Files.walk(root)) {
+                for (Path path : (Iterable<Path>) walk.filter(Files::isRegularFile)::iterator) {
+                    String relative = root.relativize(path).toString().replace('\\', '/');
+                    if (relative.isEmpty() || relative.endsWith(".versioning")) {
+                        continue;
+                    }
+                    extractResource(RESOURCE_ROOT + "/" + relative, relative);
+                    count++;
+                }
+            }
+            return count;
+        } finally {
+            if (created && fs != null) {
+                fs.close();
+            }
+        }
     }
 
     /**
@@ -211,12 +328,19 @@ class FileManager {
 
             /*
              * If there is no previous hash, this file predates the
-             * versioning system.
+             * versioning system (or .versioning was wiped).
              *
-             * We cannot safely determine whether the user modified it,
-             * so preserve the existing file.
+             * On a plugin upgrade we refresh from the JAR so servers do not
+             * need to manually delete plugins/.../web after every update.
+             * Between upgrades we still preserve the local copy.
              */
             if (previousBundledHash == null) {
+
+                if (versioning.isUpgradeSync()) {
+                    writeFile(targetFile, bundledData);
+                    versioning.setHash(outputPath, bundledHash);
+                    return;
+                }
 
                 modifiedFiles.add(outputPath);
 
@@ -284,6 +408,55 @@ class FileManager {
         } catch (IOException e) {
 
             SvgCore.getLogger().error("Failed to extract resource: " + resourcePath, e);
+        } finally {
+            /*
+             * Keep entry HTML's embedded BUILD_ID aligned with this jar without
+             * replacing the rest of a customized file (even after early returns).
+             */
+            if (ENTRY_HTML.equals(outputPath) && targetFile.isFile()) {
+                try {
+                    syncEmbeddedBuildId(targetFile, SvgCore.BUILD_ID);
+                } catch (IOException e) {
+                    SvgCore.getLogger().warning(
+                            "[Web] Could not sync BUILD_ID in " + outputPath + ": " + e.getMessage()
+                    );
+                }
+            }
+        }
+    }
+
+    /**
+     * Patch only the build-id markers in local entry HTML.
+     *
+     * <p>Preserves server-owner edits to markup/layout while preventing
+     * {@code update_required} loops from a stale {@code window.BUILD_ID} /
+     * {@code <meta name="build-id">} after a plugin upgrade.</p>
+     *
+     * @param targetFile local {@code index.html}
+     * @param buildId    current jar {@link SvgCore#BUILD_ID}
+     */
+    private void syncEmbeddedBuildId(File targetFile, String buildId) throws IOException {
+        if (buildId == null || buildId.isBlank()) {
+            return;
+        }
+
+        String original = Files.readString(targetFile.toPath());
+        String updated = original
+                .replaceAll(
+                        "(?i)(<meta\\s+name=\"build-id\"\\s+content=\")[^\"]*(\")",
+                        "$1" + java.util.regex.Matcher.quoteReplacement(buildId) + "$2"
+                )
+                .replaceAll(
+                        "(window\\.BUILD_ID\\s*=\\s*\")[^\"]*(\")",
+                        "$1" + java.util.regex.Matcher.quoteReplacement(buildId) + "$2"
+                );
+
+        if (!updated.equals(original)) {
+            writeFile(targetFile, updated.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            SvgCore.getLogger().info(
+                    "[Web] Synced BUILD_ID in " + ENTRY_HTML + " to " + buildId
+                            + " (custom markup preserved)."
+            );
         }
     }
 
@@ -409,16 +582,44 @@ class FileManager {
     private static final class Versioning {
 
         private static final String FILE_NAME = ".versioning";
+        private static final String PLUGIN_BUILD_KEY = "_svg_plugin_build_id";
 
         private final File file;
 
         private final Properties hashes = new Properties();
+
+        private boolean upgradeSync;
 
         private Versioning(File webDirectory) {
 
             this.file = new File(webDirectory, FILE_NAME);
 
             load();
+        }
+
+        /**
+         * Detect whether this startup is a new plugin build vs the last extract.
+         *
+         * @return true when web assets should prefer jar sync for unknown files
+         */
+        private boolean beginPluginUpgradeSync(String currentBuildId) {
+            String previous = hashes.getProperty(PLUGIN_BUILD_KEY, "");
+            String current = currentBuildId == null ? "" : currentBuildId;
+            // First install or missing marker → treat as upgrade so stock files sync.
+            upgradeSync = previous.isBlank() || !previous.equals(current);
+            return upgradeSync;
+        }
+
+        private void finishPluginUpgradeSync(String currentBuildId) {
+            hashes.setProperty(
+                    PLUGIN_BUILD_KEY,
+                    currentBuildId == null ? "" : currentBuildId
+            );
+            upgradeSync = false;
+        }
+
+        private boolean isUpgradeSync() {
+            return upgradeSync;
         }
 
         /**

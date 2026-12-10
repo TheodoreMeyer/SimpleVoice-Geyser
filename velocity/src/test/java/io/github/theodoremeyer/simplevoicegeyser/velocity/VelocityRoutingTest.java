@@ -164,8 +164,8 @@ public class VelocityRoutingTest {
                       "blank": {"enabled": true, "url": " "}
                     }}
                     """);
-            config = new VelocityConfigFile(file.toFile());
-            config.set("proxy.shared_secret", UUID.randomUUID().toString());
+            config = new VelocityConfigFile(directory.toFile());
+            config.set("proxy.shared-secret", UUID.randomUUID().toString());
             set(plugin, "configFile", config);
             set(plugin, "sessionManager", manager);
             RemoteEndpoint remote = proxy(RemoteEndpoint.class, (p, method, args) -> {

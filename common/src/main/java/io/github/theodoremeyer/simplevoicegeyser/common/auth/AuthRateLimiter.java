@@ -1,35 +1,39 @@
-package io.github.theodoremeyer.simplevoicegeyser.velocity.impl.auth;
-
-import org.slf4j.Logger;
+package io.github.theodoremeyer.simplevoicegeyser.common.auth;
 
 import java.time.Duration;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
- * Rolling auth rate limiter for the Velocity proxy authentication endpoints.
+ * Rolling auth rate limiter for browser login endpoints (core and Velocity proxy).
  */
-public final class ProxyAuthRateLimiter {
+public final class AuthRateLimiter {
 
     private final int maxFailures;
     private final long windowMillis;
     private final long lockMillis;
-    private final Logger logger;
+    private final Consumer<String> lockWarn;
 
     private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
 
     /**
      * Creates the limiter.
      *
-     * @param maxFailures max allowed failures in window
-     * @param window      window duration
+     * @param maxFailures  max allowed failures in window
+     * @param window       window duration
      * @param lockDuration lock duration on exceeding max failures
-     * @param logger      logger for warning outputs
+     * @param lockWarn     optional callback when an account is temporarily locked; receives the warning message
      */
-    public ProxyAuthRateLimiter(int maxFailures, Duration window, Duration lockDuration, Logger logger) {
+    public AuthRateLimiter(
+            int maxFailures,
+            Duration window,
+            Duration lockDuration,
+            Consumer<String> lockWarn
+    ) {
         this.maxFailures = maxFailures;
         this.windowMillis = window.toMillis();
         this.lockMillis = lockDuration.toMillis();
-        this.logger = logger;
+        this.lockWarn = lockWarn;
     }
 
     /**
@@ -86,8 +90,10 @@ public final class ProxyAuthRateLimiter {
                 entry.failures = 0;
                 entry.windowStart = now;
 
-                if (logger != null) {
-                    logger.warn("[Authenticator] Account temporarily locked due to failed auth: {}", username);
+                if (lockWarn != null) {
+                    lockWarn.accept(
+                            "[Authenticator] Account temporarily locked due to failed auth: " + username
+                    );
                 }
             }
         }
@@ -100,6 +106,36 @@ public final class ProxyAuthRateLimiter {
      */
     public void reset(String username) {
         entries.remove(username);
+    }
+
+    /**
+     * Copies still-active failure / lockout state from a previous limiter
+     * (for example across a config reload that rebuilds the limiter).
+     *
+     * @param previous limiter to import from; ignored when {@code null}
+     */
+    public void importActiveEntries(AuthRateLimiter previous) {
+        if (previous == null || previous == this) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        previous.cleanup(now);
+        for (var mapEntry : previous.entries.entrySet()) {
+            Entry src = mapEntry.getValue();
+            synchronized (src) {
+                boolean locked = now < src.lockUntil;
+                boolean hasFailures = src.failures > 0 && (now - src.windowStart) <= previous.windowMillis;
+                if (!locked && !hasFailures) {
+                    continue;
+                }
+                Entry copy = new Entry(src.lastSeen);
+                copy.windowStart = src.windowStart;
+                copy.failures = src.failures;
+                copy.lockUntil = src.lockUntil;
+                copy.lastSeen = src.lastSeen;
+                entries.put(mapEntry.getKey(), copy);
+            }
+        }
     }
 
     private void cleanup(long now) {

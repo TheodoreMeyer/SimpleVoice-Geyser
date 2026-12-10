@@ -5,6 +5,47 @@
 
 * {
     font-family: Minecraftia;
+}
+
+/*
+ * Theme tokens — default = light (matches client.web.default-theme).
+ * Light overrides via html[data-theme="light"].
+ *
+ * --color1..6 keep Minecraft button/bevel roles.
+ * --text-on-surface / --muted-on-surface / --surface are semantic for panels.
+ */
+html {
+    --color1: #000000;
+    --color2: #141414;
+    --color3: #3a3a3a;
+    --color4: #5a5a5a;
+    --color5: #c4c4c4;
+    --color6: #ffffff;
+    --select-color1: #6464FF73;
+    --select-color2: #FFFFA0;
+    --surface: #2c2c2c;
+    --text-on-surface: #ebebeb;
+    --muted-on-surface: #b0b0b0;
+    --panel-bg: #3a3a3a;
+    --panel-hi: #5c5c5c;
+    --panel-lo: #1a1a1a;
+    --btn-face: #4a4a4a;
+    --btn-hi: #6e6e6e;
+    --btn-lo: #262626;
+    --btn-face-hover: #585858;
+    --slider-face: #5a5a5a;
+    --slider-hi: #7a7a7a;
+    --slider-lo: #2a2a2a;
+    --chrome-btn-bg: #3f3f3f;
+    --chrome-btn-hi: #6a6a6a;
+    --chrome-btn-lo: #222222;
+    --dirt-overlay: rgba(0, 0, 0, 0.72);
+    --status-connected: #55ff55;
+    --status-disconnected: #ff5555;
+    color-scheme: dark;
+}
+
+html[data-theme="light"] {
     --color1: #000000;
     --color2: #262626;
     --color3: #414141;
@@ -13,6 +54,26 @@
     --color6: #FFFFFF;
     --select-color1: #6464FF73;
     --select-color2: #FFFFA0;
+    --surface: #C4C4C4;
+    --text-on-surface: #262626;
+    --muted-on-surface: #414141;
+    --panel-bg: #c6c6c6;
+    --panel-hi: #ffffff;
+    --panel-lo: #555555;
+    --btn-face: #6b6b6b;
+    --btn-hi: #9a9a9a;
+    --btn-lo: #3a3a3a;
+    --btn-face-hover: #7a7a7a;
+    --slider-face: #8b8b8b;
+    --slider-hi: #c6c6c6;
+    --slider-lo: #373737;
+    --chrome-btn-bg: #6b6b6b;
+    --chrome-btn-hi: #9a9a9a;
+    --chrome-btn-lo: #3a3a3a;
+    --dirt-overlay: rgba(0, 0, 0, 0.6);
+    --status-connected: #2f791a;
+    --status-disconnected: #a63131;
+    color-scheme: light;
 }
 
 .dev-hidden {
@@ -46,7 +107,7 @@
 }
 
 .mcTextStyle1 {
-    color: var(--color3);
+    color: var(--muted-on-surface);
 }
 .mcTextStyle2 {
     color: var(--color6);
@@ -150,22 +211,65 @@
     color: var(--select-color2);
     box-shadow: inset -2px -4px var(--color4), inset 2px 2px var(--color5);
 }
+/* Chat compose is not a login field — kill browser credential autofill styling */
+#chatInput:-webkit-autofill,
+#chatInput:-webkit-autofill:hover,
+#chatInput:-webkit-autofill:focus,
+#chatInput:-webkit-autofill:active,
+#chatInput:autofill {
+    -webkit-text-fill-color: var(--color6);
+    caret-color: var(--color6);
+    transition: background-color 99999s ease-in-out 0s;
+    box-shadow: inset -2px -4px var(--color3), inset 2px 2px var(--color4), 0 0 0 1000px var(--color2) inset;
+}
 .mcTextviewStyle {
     cursor: text;
-    user-select: none;
-    height: 150px;
-    width: calc(100% - 20px);
+    user-select: text;
+    /* Grow with the hub; fixed 150px left a dead band under the compose bar. */
+    height: auto;
+    min-height: 220px;
+    flex: 1 1 auto;
+    width: 100%;
+    box-sizing: border-box;
 
     color: var(--color5);
     background: var(--color2);
     image-rendering: pixelated;
-    padding: 0 10px 10px 10px;
+    padding: 6px 10px 10px 10px;
     box-shadow: inset -2px -4px var(--color3), inset 2px 2px var(--color4);
 
-    overflow-x: scroll;
+    overflow-x: hidden;
     overflow-y: auto;
-    white-space: pre-wrap;
+    white-space: normal;
     font-family: monospace;
+    line-height: 1.35;
+}
+.chatCompose {
+    flex: 0 0 auto;
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 6px;
+    margin-bottom: 0;
+    gap: 8px;
+}
+.mcTextviewStyle .chatLine {
+    display: block;
+    word-break: break-word;
+}
+.mcTextviewStyle .chatTime {
+    color: #8a8a8a;
+    margin-right: 0.35em;
+}
+.mcTextviewStyle.hide-chat-timestamps .chatTime {
+    display: none;
+}
+.mcTextviewStyle .chatBody {
+    color: var(--color5);
+}
+.chatTimestampsToggle {
+    align-items: center;
+    margin: 4px 0 8px;
+    gap: 8px;
 }
 .mcCheckboxStyle {
     cursor: pointer;
@@ -183,13 +287,30 @@
 .mcCheckboxStyle input:checked + .mcCheckboxStyleInner {
     background-color: var(--color5);
 }
+.mcCheckboxStyle input:checked + .mcCheckboxStyleInner::after {
+    /* Clear checkmark so checked vs unchecked is obvious */
+    content: "";
+    position: absolute;
+    left: 12px;
+    top: 6px;
+    width: 10px;
+    height: 20px;
+    border: solid var(--color1);
+    border-width: 0 4px 4px 0;
+    transform: rotate(45deg);
+    box-sizing: border-box;
+    pointer-events: none;
+}
 .mcCheckboxStyle:hover .mcCheckboxStyleInner {
     background-color: var(--select-color1);
 }
 .mcCheckboxStyle .mcCheckboxStyleInner {
+    position: relative;
     height: 40px;
     width: 40px;
     box-shadow: inset -2px -4px var(--color3), inset 2px 2px var(--color4);
+    border: 2px solid var(--color1);
+    box-sizing: border-box;
 }
 .mcCheckboxStyle input {
     appearance: none;
@@ -200,13 +321,13 @@
     /*https://codepen.io/Stampf/pen/LYKzrKm*/
     --cutout-pixel-size: 3px;
 
-    background-color: var(--color5);
-    border-inline: var(--cutout-pixel-size) solid var(--color6);
-    border: var(--cutout-pixel-size) solid var(--color6);
-    border-right-color: var(--color3);
-    border-bottom-color: var(--color3);
+    background-color: var(--surface);
+    border-inline: var(--cutout-pixel-size) solid var(--panel-hi);
+    border: var(--cutout-pixel-size) solid var(--panel-hi);
+    border-right-color: var(--panel-lo);
+    border-bottom-color: var(--panel-lo);
 
-    box-shadow: inset -2px -2px var(--color3), inset 2px 2px var(--color6);
+    box-shadow: inset -2px -2px var(--panel-lo), inset 2px 2px var(--panel-hi);
     clip-path: polygon(
             0px var(--cutout-pixel-size),
             var(--cutout-pixel-size) var(--cutout-pixel-size),
@@ -223,10 +344,181 @@
     );
 }
 .mcDirtBackground {
-    background-image: linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.6)), url('../images/v2/background.png') !important; /* Replace with your dirt image path */
+    background-image: linear-gradient(var(--dirt-overlay), var(--dirt-overlay)), url('../images/v2/background.png') !important;
     background-repeat: repeat !important;
     background-size: 64px 64px !important;
     image-rendering: crisp-edges !important;
+}
+
+/* Top-right theme + pop-out chrome — overlay corner, no full-height gutter */
+.uiChromeBar {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 40;
+    display: flex;
+    flex-flow: row;
+    align-items: center;
+    gap: 6px;
+}
+.uiChromeBtn {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    margin: 0;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #1a1a1a;
+    background: var(--chrome-btn-bg);
+    box-shadow:
+        inset 2px 2px 0 var(--chrome-btn-hi),
+        inset -2px -2px 0 var(--chrome-btn-lo),
+        1px 1px 0 #000;
+    color: #fff;
+    image-rendering: pixelated;
+}
+.uiChromeBtn:hover {
+    background: var(--btn-face-hover);
+}
+.uiChromeBtn:active {
+    box-shadow:
+        inset -2px -2px 0 var(--chrome-btn-hi),
+        inset 2px 2px 0 var(--chrome-btn-lo),
+        1px 1px 0 #000;
+}
+.uiChromeBtn:focus-visible {
+    outline: 2px solid var(--select-color2);
+    outline-offset: 1px;
+}
+.uiChromeIcon {
+    display: block;
+    width: 18px;
+    height: 18px;
+    background-color: #fff;
+}
+/* Sun (shown in dark mode → click for light) */
+.uiChromeIconSun {
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='3.5' fill='%23fff'/%3E%3Crect x='11' y='1' width='2' height='4' fill='%23fff'/%3E%3Crect x='11' y='19' width='2' height='4' fill='%23fff'/%3E%3Crect x='1' y='11' width='4' height='2' fill='%23fff'/%3E%3Crect x='19' y='11' width='4' height='2' fill='%23fff'/%3E%3Crect x='3.5' y='3.5' width='2' height='4' transform='rotate(-45 4.5 5.5)' fill='%23fff'/%3E%3Crect x='18.5' y='16.5' width='2' height='4' transform='rotate(-45 19.5 18.5)' fill='%23fff'/%3E%3Crect x='16.5' y='3.5' width='4' height='2' transform='rotate(45 18.5 4.5)' fill='%23fff'/%3E%3Crect x='3.5' y='16.5' width='4' height='2' transform='rotate(45 5.5 17.5)' fill='%23fff'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='3.5' fill='%23fff'/%3E%3Crect x='11' y='1' width='2' height='4' fill='%23fff'/%3E%3Crect x='11' y='19' width='2' height='4' fill='%23fff'/%3E%3Crect x='1' y='11' width='4' height='2' fill='%23fff'/%3E%3Crect x='19' y='11' width='4' height='2' fill='%23fff'/%3E%3Crect x='3.5' y='3.5' width='2' height='4' transform='rotate(-45 4.5 5.5)' fill='%23fff'/%3E%3Crect x='18.5' y='16.5' width='2' height='4' transform='rotate(-45 19.5 18.5)' fill='%23fff'/%3E%3Crect x='16.5' y='3.5' width='4' height='2' transform='rotate(45 18.5 4.5)' fill='%23fff'/%3E%3Crect x='3.5' y='16.5' width='4' height='2' transform='rotate(45 5.5 17.5)' fill='%23fff'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+/* Moon (shown in light mode → click for dark) */
+.uiChromeIconMoon {
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M15.5 2.5A8.5 8.5 0 1 0 21.5 14 7 7 0 0 1 15.5 2.5z'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M15.5 2.5A8.5 8.5 0 1 0 21.5 14 7 7 0 0 1 15.5 2.5z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.uiChromeIconPopout {
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M3 3h10v2H5v14h14v-8h2v10H3zm11 0h7v7h-2V6.4l-8.3 8.3-1.4-1.4L17.6 5H14z'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M3 3h10v2H5v14h14v-8h2v10H3zm11 0h7v7h-2V6.4l-8.3 8.3-1.4-1.4L17.6 5H14z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+html[data-theme="dark"] .uiChromeIconMoon,
+html[data-theme="light"] .uiChromeIconSun {
+    display: none;
+}
+html[data-theme="dark"] .uiChromeIconSun,
+html[data-theme="light"] .uiChromeIconMoon {
+    display: block;
+}
+
+/* Compact detached pop-out window */
+html.svg-popout,
+html.svg-popout body {
+    height: 100%;
+    min-height: 100%;
+    overflow: hidden;
+}
+html.svg-popout body {
+    margin: 0;
+    justify-content: flex-start;
+    align-items: stretch;
+}
+html.svg-popout main {
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-flow: column;
+}
+html.svg-popout .mainStage {
+    width: 100%;
+    max-width: none;
+    flex: 1 1 auto;
+    min-height: 0;
+    align-items: flex-start;
+}
+html.svg-popout body.connected .mainContainer {
+    min-height: 0;
+    height: 100%;
+    flex: 1 1 auto;
+}
+html.svg-popout .connectedSec {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+html.svg-popout .mainContainer {
+    width: 100%;
+    max-width: none;
+    min-height: 0;
+    height: 100%;
+    border-width: 0;
+    clip-path: none;
+    box-shadow: none;
+    display: flex;
+    flex-flow: column;
+    overflow: hidden;
+}
+html.svg-popout .joinSec {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-flow: column;
+    justify-content: flex-start;
+    padding: 10px 12px;
+    overflow: auto;
+}
+html.svg-popout body.connected .joinSec {
+    flex: 0 0 auto;
+    overflow: hidden;
+}
+html.svg-popout .joinHero {
+    gap: 2px;
+    margin-bottom: 2px;
+    /* theme-only chrome in pop-out */
+    padding-right: 48px;
+}
+html.svg-popout .serverNameDisplay {
+    font-size: 1.15em;
+}
+html.svg-popout .serverTaglineDisplay {
+    font-size: 0.78em;
+}
+html.svg-popout .joinLabel {
+    margin: 2px 0 0 0;
+    font-size: 0.92em;
+}
+html.svg-popout .joinSec form.flexContainer,
+html.svg-popout .joinSec .flexContainer {
+    gap: 4px;
+}
+html.svg-popout .joinContainer {
+    margin-top: 4px;
+}
+html.svg-popout footer,
+html.svg-popout .floatingWidgetsOverlay {
+    display: none !important;
+}
+html.svg-popout .uiChromeBar {
+    top: 8px;
+    right: 8px;
+}
+body.connected .joinContainer {
+    padding-right: 84px;
+    box-sizing: border-box;
+}
+html.svg-popout body.connected .joinContainer {
+    padding-right: 52px;
 }
 
 footer {
@@ -248,8 +540,287 @@ main {
     height: 100%;
     flex: 1 1 auto;
 }
+.mainStage {
+    display: flex;
+    flex-flow: row;
+    /* Tops aligned; sidebar must not stretch/shrink the main panel. */
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+    width: fit-content;
+    max-width: min(100%, calc(95vw - 8px));
+    box-sizing: border-box;
+}
 .mainContainer {
-    width: min(700px, calc(95vw - 10px));
+    position: relative;
+    width: min(720px, 100%);
+    flex: 1 1 auto;
+    min-width: 0;
+    box-sizing: border-box;
+    /* Clip chat/shadow bleed at the cutout panel edge. */
+    overflow: hidden;
+    display: flex;
+    flex-flow: column;
+    min-height: 0;
+}
+body.connected .mainContainer {
+    /*
+     * One standard footprint for hub / settings / groups.
+     * flex-basis locks width so the skin sidebar only adds beside — it must
+     * not steal width from Groups/Settings the way flex:1 + min-width:0 did.
+     */
+    --svg-main-w: 720px;
+    --svg-main-h: min(720px, calc(100vh - 48px));
+    flex: 0 0 var(--svg-main-w);
+    width: var(--svg-main-w);
+    max-width: 100%;
+    min-width: 0;
+    height: var(--svg-main-h);
+    min-height: var(--svg-main-h);
+    max-height: var(--svg-main-h);
+}
+@media (max-width: 960px) {
+    /* Below ~720+sidebar, allow the main column to share space instead of overflowing. */
+    body.connected .mainContainer {
+        flex: 1 1 auto;
+        width: min(720px, 100%);
+        height: auto;
+        min-height: min(720px, calc(100vh - 48px));
+        max-height: none;
+    }
+}
+
+/* —— Connected player identity (head chip + full-skin sidebar) —— */
+.statusLabel.player-identity-hidden {
+    display: none !important;
+}
+.playerIdentityChip {
+    display: inline-flex;
+    flex-flow: row;
+    align-items: center;
+    gap: 8px;
+    max-width: min(52vw, 280px);
+    margin: 0;
+    padding: 3px 8px 3px 3px;
+    border: 2px solid #1a1a1a;
+    background: rgba(0, 0, 0, 0.28);
+    box-shadow:
+        inset 1px 1px 0 rgba(255, 255, 255, 0.12),
+        inset -1px -1px 0 rgba(0, 0, 0, 0.45);
+    color: var(--status-connected);
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+    transition:
+        background 180ms ease,
+        box-shadow 180ms ease,
+        transform 180ms ease;
+}
+/* Author display: must not override the HTML hidden attribute on the join screen. */
+.playerIdentityChip[hidden] {
+    display: none !important;
+}
+.playerIdentityChip:hover {
+    background: rgba(0, 0, 0, 0.42);
+    transform: translateY(-1px);
+}
+.playerIdentityChip:focus-visible {
+    outline: 2px solid var(--select-color2);
+    outline-offset: 1px;
+}
+.playerIdentityChip.is-expanded {
+    background: rgba(0, 0, 0, 0.5);
+    box-shadow:
+        inset 1px 1px 0 rgba(255, 255, 255, 0.16),
+        0 0 0 1px var(--status-connected);
+}
+.playerIdentityHead {
+    width: 28px;
+    height: 28px;
+    image-rendering: pixelated;
+    flex-shrink: 0;
+    border: 1px solid #111;
+    background: #222;
+    box-shadow: 1px 1px 0 #000;
+}
+.playerIdentityChipText {
+    display: flex;
+    flex-flow: column;
+    min-width: 0;
+    line-height: 1.15;
+    gap: 1px;
+}
+.playerIdentityChipPrefix {
+    font-size: 0.65em;
+    opacity: 0.85;
+    color: var(--muted-on-surface);
+    text-shadow: none;
+}
+.playerIdentityChipName {
+    font-size: 0.85em;
+    color: var(--status-connected);
+    text-shadow: 1px 1px 0 #000;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.playerIdentityChipCaret {
+    width: 0;
+    height: 0;
+    margin-left: 2px;
+    border-top: 5px solid transparent;
+    border-bottom: 5px solid transparent;
+    border-left: 6px solid var(--status-connected);
+    flex-shrink: 0;
+    opacity: 0.85;
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.playerIdentityChip.is-expanded .playerIdentityChipCaret {
+    transform: rotate(90deg);
+}
+
+.playerSkinSidebar {
+    flex: 0 0 0;
+    width: 0;
+    max-width: 0;
+    align-self: flex-start;
+    opacity: 0;
+    overflow: hidden;
+    pointer-events: none;
+    transform: translateX(-12px) scale(0.96);
+    transform-origin: left top;
+    transition:
+        flex-basis 320ms cubic-bezier(0.22, 1, 0.36, 1),
+        width 320ms cubic-bezier(0.22, 1, 0.36, 1),
+        max-width 320ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 240ms ease,
+        transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.playerSkinSidebar.no-anim {
+    transition: none !important;
+}
+.playerSkinSidebar.is-open {
+    flex: 0 0 auto;
+    flex-basis: auto;
+    width: 168px;
+    max-width: 168px;
+    height: auto;
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateX(0) scale(1);
+    margin-left: 10px;
+}
+.playerSkinSidebarInner {
+    /* Content-sized card — no flex-grow empty band under the figure. */
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    box-sizing: border-box;
+    padding: 10px 10px 12px;
+    display: flex;
+    flex-flow: column;
+    align-items: center;
+    gap: 4px;
+    background: var(--surface);
+    border: 3px solid #1a1a1a;
+    box-shadow:
+        inset 2px 2px 0 var(--panel-hi),
+        inset -2px -2px 0 var(--panel-lo),
+        2px 2px 0 #000;
+    position: relative;
+}
+.playerSkinSidebarClose {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 2px solid #1a1a1a;
+    background: var(--btn-face);
+    color: #fff;
+    font-size: 1.1em;
+    line-height: 1;
+    cursor: pointer;
+    box-shadow:
+        inset 1px 1px 0 var(--btn-hi),
+        inset -1px -1px 0 var(--btn-lo);
+}
+.playerSkinSidebarClose:hover {
+    background: var(--btn-face-hover);
+}
+.playerSkinSidebarPrefix {
+    margin: 8px 28px 0;
+    font-size: 0.72em;
+    color: var(--muted-on-surface);
+    text-align: center;
+}
+.playerSkinSidebarName {
+    margin: 0 28px;
+    font-size: 0.95em;
+    text-align: center;
+    color: var(--status-connected);
+    text-shadow: 2px 2px 0 #000;
+    word-break: break-word;
+    max-width: calc(100% - 56px);
+    animation: playerNameIn 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.playerSkinSidebarFigure {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    margin-top: 2px;
+    min-height: 0;
+}
+.playerSkinBody {
+    width: auto;
+    height: 168px;
+    max-width: 100%;
+    image-rendering: pixelated;
+    filter: drop-shadow(2px 3px 0 #000);
+    animation: playerSkinIn 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes playerNameIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+@keyframes playerSkinIn {
+    from { opacity: 0; transform: translateY(18px) scale(0.92); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.playerSkinSidebar.is-open .playerSkinSidebarName {
+    animation-name: playerNameIn;
+}
+.playerSkinSidebar.is-open .playerSkinBody {
+    animation-name: playerSkinIn;
+}
+
+@media (max-width: 720px) {
+    .mainStage.skin-sidebar-open {
+        flex-flow: column;
+        align-items: stretch;
+    }
+    body.connected .mainContainer {
+        min-height: 0;
+    }
+    .playerSkinSidebar.is-open {
+        flex-basis: auto;
+        width: 100%;
+        max-width: none;
+        margin-left: 0;
+        margin-top: 10px;
+    }
+    .playerSkinSidebarInner {
+        min-height: 0;
+    }
+    .playerSkinBody {
+        height: 140px;
+    }
+    .mcTextviewStyle {
+        min-height: 160px;
+    }
 }
 
 .micActivityIndicator.active {
@@ -265,52 +836,1181 @@ main {
     filter: brightness(0.7);
 }
 
+.micSettingsContainer {
+    display: flex;
+    flex-flow: column;
+    gap: 6px;
+    margin: 4px 0 8px 0;
+}
+.micSettingBlock {
+    display: flex;
+    flex-flow: column;
+    gap: 4px;
+}
+.vad-meter-wrap {
+    margin: 6px 0;
+    width: 100%;
+}
+.vad-bar-bg {
+    position: relative;
+    width: 100%;
+    height: 10px;
+    background: var(--color3);
+    box-shadow: inset -1px -1px var(--color2), inset 1px 1px var(--color4);
+    overflow: hidden;
+}
+.vad-bar-energy {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0%;
+    background: #55c233;
+    transition: width 40ms linear, background-color 80ms ease;
+}
+.vad-threshold-marker {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    left: 0%;
+    background: #ffffa0;
+    box-shadow: 0 0 2px #000;
+    transform: translateX(-1px);
+}
+.micRangeSlider {
+    width: 100%;
+    accent-color: var(--select-color2);
+    cursor: pointer;
+}
+
+/*
+ * Minecraft / SVC option-button sliders:
+ * tall dark bar, label drawn on top, vertical strip thumb (no round ball).
+ */
+.mcOptionSlider {
+    position: relative;
+    width: 100%;
+    height: 40px;
+    box-sizing: border-box;
+    background: #1a1a1a;
+    border: 2px solid #0a0a0a;
+    box-shadow:
+        inset 1px 1px 0 #000,
+        inset -1px -1px 0 #555,
+        1px 1px 0 #000;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+}
+.mcOptionSliderLabel {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 14px;
+    pointer-events: none;
+    color: #fff;
+    text-shadow: 1px 1px 0 #000;
+    font-size: 0.95em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+}
+.mcOptionSliderInput {
+    -webkit-appearance: none;
+    appearance: none;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    z-index: 1;
+    cursor: pointer;
+    background: transparent;
+    accent-color: unset;
+}
+.mcOptionSliderInput::-webkit-slider-runnable-track {
+    height: 100%;
+    background: transparent;
+    border: none;
+}
+.mcOptionSliderInput::-moz-range-track {
+    height: 100%;
+    background: transparent;
+    border: none;
+}
+.mcOptionSliderInput::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 8px;
+    height: 36px;
+    margin: 0;
+    border-radius: 0;
+    background: var(--slider-face, #8b8b8b);
+    border: 1px solid #000;
+    box-shadow:
+        inset 1px 1px 0 var(--slider-hi, #c6c6c6),
+        inset -1px -1px 0 var(--slider-lo, #373737),
+        1px 1px 0 #000;
+}
+.mcOptionSliderInput::-moz-range-thumb {
+    width: 8px;
+    height: 36px;
+    border-radius: 0;
+    background: var(--slider-face, #8b8b8b);
+    border: 1px solid #000;
+    box-shadow:
+        inset 1px 1px 0 var(--slider-hi, #c6c6c6),
+        inset -1px -1px 0 var(--slider-lo, #373737),
+        1px 1px 0 #000;
+}
+.mcOptionSliderInput:focus {
+    outline: none;
+}
+.mcOptionSlider:focus-within {
+    outline: 2px solid var(--select-color2);
+    outline-offset: 1px;
+}
+.mcOptionSlider.is-disabled {
+    opacity: 0.55;
+}
+.mcOptionSlider.is-disabled .mcOptionSliderInput {
+    cursor: default;
+}
+.mcOptionSlider.is-disabled .mcOptionSliderLabel {
+    color: #bbb;
+}
+
+.svcGainRow {
+    display: flex;
+    flex-flow: row;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+}
+.svcGainModeBtn {
+    flex: 0 0 auto;
+    min-width: 7.5em;
+    min-height: 40px;
+    box-sizing: border-box;
+    padding: 0 10px;
+    background: var(--btn-face) !important;
+    border: 2px solid #1a1a1a !important;
+    box-shadow:
+        inset 2px 2px 0 var(--btn-hi),
+        inset -2px -2px 0 var(--btn-lo),
+        2px 2px 0 #000 !important;
+    color: #fff;
+    text-shadow: 1px 1px 0 #000;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.svcGainModeBtn.is-auto {
+    color: #ff5555;
+    text-shadow: 1px 1px 0 #000;
+    outline: 2px solid #ff5555;
+    outline-offset: -2px;
+}
+.svcGainModeBtn:hover {
+    background: var(--btn-face-hover) !important;
+}
+.svcGainSliderWrap {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.svcGainWarn {
+    margin: 4px 0 0;
+    color: #ff5555;
+    text-shadow: 1px 1px 0 #000;
+    font-size: 0.78em;
+    line-height: 1.3;
+}
+
+/* Legacy class kept for any remaining thin-track uses → map to option look */
+.svcMcSlider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 40px;
+    margin: 0;
+    background: #1a1a1a;
+    border: 2px solid #0a0a0a;
+    box-shadow: inset 1px 1px 0 #000, inset -1px -1px 0 #555;
+    cursor: pointer;
+    accent-color: unset;
+}
+.svcMcSlider::-webkit-slider-runnable-track {
+    height: 36px;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+.svcMcSlider::-moz-range-track {
+    height: 36px;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+.svcMcSlider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 8px;
+    height: 36px;
+    margin-top: 0;
+    border-radius: 0;
+    background: var(--slider-face);
+    border: 1px solid #000;
+    box-shadow:
+        inset 1px 1px 0 var(--slider-hi),
+        inset -1px -1px 0 var(--slider-lo),
+        1px 1px 0 #000;
+}
+.svcMcSlider::-moz-range-thumb {
+    width: 8px;
+    height: 36px;
+    border-radius: 0;
+    background: var(--slider-face);
+    border: 1px solid #000;
+    box-shadow:
+        inset 1px 1px 0 var(--slider-hi),
+        inset -1px -1px 0 var(--slider-lo),
+        1px 1px 0 #000;
+}
+.svcMcSlider:focus {
+    outline: none;
+}
+.svcMcSlider:focus-visible {
+    outline: 2px solid var(--select-color2);
+    outline-offset: 1px;
+}
+
+.svcScreen[data-screen="settings"] .svcSettingsPanel {
+    gap: 8px;
+}
+.svcSettingsStack {
+    display: flex;
+    flex-flow: column;
+    gap: 10px;
+    width: 100%;
+    box-sizing: border-box;
+}
+.svcSettingsStack .micSettingBlock {
+    gap: 3px;
+}
+.svcSettingsStack .vad-meter-wrap {
+    margin: 4px 0 2px;
+}
+.svcSettingsStack .vad-bar-bg {
+    height: 8px;
+    background: #111;
+}
+.svcSettingsActivation {
+    display: flex;
+    flex-flow: column;
+    gap: 0;
+}
+.svcActivationBtn {
+    min-height: 40px;
+}
+.svcSettingsPttBlock {
+    display: flex;
+    flex-flow: column;
+    gap: 8px;
+}
+.svcSettingsPttBlock.dev-hidden {
+    display: none !important;
+}
+.svcSettingsSeparator {
+    width: 100%;
+    height: 3px;
+    margin: 2px 0;
+    background: #1a1a1a;
+    box-shadow: inset 0 1px 0 #000, 0 1px 0 #555;
+}
+
+.vad-labels {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    font-size: 0.7em;
+    opacity: 0.9;
+}
+.adjustVolumesPanel {
+    display: flex;
+    flex-flow: column;
+    gap: 8px;
+    margin: 4px 0 8px 0;
+}
+.volumeSearchInput {
+    box-sizing: border-box;
+    min-height: 36px;
+}
+.volumeList {
+    display: flex;
+    flex-flow: column;
+    gap: 6px;
+    max-height: 320px;
+    overflow-y: auto;
+    padding: 4px;
+}
+.volumeRow {
+    display: flex;
+    flex-flow: row;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    box-sizing: border-box;
+}
+.volumeAvatar {
+    width: 48px;
+    height: 48px;
+    image-rendering: pixelated;
+    flex-shrink: 0;
+    border: 2px solid #1a1a1a;
+    box-shadow: inset 1px 1px 0 #555, 1px 1px 0 #000;
+    background: #3a3a3a;
+}
+.volumeAvatarMaster,
+.volumeAvatarOther {
+    filter: brightness(0) saturate(100%) invert(85%);
+    padding: 6px;
+    box-sizing: border-box;
+}
+
+/* SVC: wide dark bar with name + amp text over the slider (same family as .mcOptionSlider) */
+.volumeBar {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 40px;
+    background: #1a1a1a;
+    border: 2px solid #0a0a0a;
+    box-shadow:
+        inset 1px 1px 0 #000,
+        inset -1px -1px 0 #555,
+        1px 1px 0 #000;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+.volumeBarName {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2;
+    max-width: 42%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
+    color: #fff;
+    text-shadow: 1px 1px 0 #000;
+}
+.volumeBarAmp {
+    position: absolute;
+    left: 40%;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2;
+    text-align: center;
+    pointer-events: none;
+    color: #fff;
+    text-shadow: 1px 1px 0 #000;
+    font-size: 0.85em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.volumeBar .volumeSlider {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    z-index: 1;
+    cursor: pointer;
+}
+.volumeBar .volumeSlider.svcMcSlider::-webkit-slider-runnable-track {
+    height: 100%;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+.volumeBar .volumeSlider.svcMcSlider::-moz-range-track {
+    height: 100%;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+.volumeBar .volumeSlider.svcMcSlider::-webkit-slider-thumb {
+    width: 8px;
+    height: 36px;
+    margin-top: 0;
+    background: var(--slider-face);
+    border: 1px solid #000;
+    box-shadow:
+        inset 1px 1px 0 var(--slider-hi),
+        inset -1px -1px 0 var(--slider-lo),
+        1px 1px 0 #000;
+}
+.volumeBar .volumeSlider.svcMcSlider::-moz-range-thumb {
+    width: 8px;
+    height: 36px;
+    background: var(--slider-face);
+    border: 1px solid #000;
+    box-shadow:
+        inset 1px 1px 0 var(--slider-hi),
+        inset -1px -1px 0 var(--slider-lo),
+        1px 1px 0 #000;
+}
+.textAlignLeft {
+    text-align: left;
+}
+
 .whiteFilter {
     filter: brightness(0) saturate(100%) invert(100%) sepia(0%) saturate(4950%) hue-rotate(125deg) brightness(100%) contrast(110%);
 }
 
 .statusLabel.disconnected {
-    color: #a63131;
+    color: var(--status-disconnected);
 }
 .statusLabel.connected {
-    color: #2f791a;
+    color: var(--status-connected);
 }
 
 /*TODO CSS Below this point that isn't generic (e.g. .pttBindBtnContainer) are hotfixes for visual glitches; there probably is a way to not need these CSS. */
 
 .joinSec {
     text-align: center;
-    padding: 10px;
+    padding: 18px 20px 14px 20px;
+    width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
+    position: relative;
+    z-index: 2;
+    flex: 0 0 auto;
+    background: var(--surface);
+}
+/* Pre-connect login: slightly larger than the compact connected controls */
+body:not(.connected) .joinSec {
+    padding: 22px 22px 18px 22px;
+}
+body:not(.connected) .joinSec .mcTextboxStyle,
+body:not(.connected) .joinSec .mcButtonStyle {
+    height: 50px;
+}
+body:not(.connected) .joinSec .mcButtonStyle .mcButtonStyleInner {
+    padding: 0 12px 6px 12px;
+    font-size: 1.05em;
+}
+body:not(.connected) .joinSec .joinDeviceBtn {
+    min-height: 50px;
+    font-size: 1.02em;
+}
+.joinHero {
+    display: flex;
+    flex-flow: column;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    margin-bottom: 8px;
+    /* Keep title clear of overlay chrome; form fields use full width below */
+    padding-right: 84px;
+    box-sizing: border-box;
+}
+.serverNameDisplay {
+    margin: 0;
+    font-size: 1.35em;
+    line-height: 1.3;
+    color: var(--text-on-surface);
+    word-break: break-word;
+    max-width: 100%;
+}
+body:not(.connected) .serverNameDisplay {
+    font-size: 1.7em;
+}
+.serverTaglineDisplay {
+    margin: 0;
+    font-size: 0.85em;
+    line-height: 1.35;
+    color: var(--muted-on-surface);
+    opacity: 0.95;
+    word-break: break-word;
+    max-width: 100%;
+}
+body:not(.connected) .serverTaglineDisplay {
+    font-size: 0.95em;
+}
+.joinLabel {
+    margin: 4px 0 0 0;
+    font-size: 1em;
+    color: var(--text-on-surface);
+}
+body:not(.connected) .joinLabel {
+    font-size: 1.2em;
+}
+body:not(.connected) .joinFormLabel {
+    font-size: 1.08em;
+}
+.pendingJoinPanel {
+    display: none;
+    flex-flow: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    width: 100%;
+    padding: 24px 12px;
+    box-sizing: border-box;
+    text-align: center;
+}
+.pendingJoinTitle {
+    margin: 0;
+    font-size: 1.15em;
+    color: var(--text-on-surface);
+    line-height: 1.35;
+}
+.pendingJoinHint {
+    margin: 0;
+    max-width: 28em;
+    line-height: 1.4;
+}
+.pendingJoinCountdown {
+    margin: 8px 0 0 0;
+    font-size: 1.2em;
+    color: var(--text-on-surface);
+}
+.pendingJoinCountdown strong {
+    color: var(--select-color2);
+    text-shadow: 1px 1px var(--color1);
+    font-size: 1.4em;
+}
+.pendingJoinSpinner {
+    width: 36px;
+    height: 36px;
+    border: 4px solid var(--color4);
+    border-top-color: var(--select-color2);
+    border-radius: 50%;
+    animation: pendingJoinSpin 0.9s linear infinite;
+}
+@keyframes pendingJoinSpin {
+    to { transform: rotate(360deg); }
+}
+body.pending-minecraft-join .joinField,
+body.pending-minecraft-join .joinLabel {
+    display: none !important;
+}
+body.pending-minecraft-join .pendingJoinPanel {
+    display: flex;
+}
+body.pending-minecraft-join .statusLabel {
+    display: none !important;
 }
 .joinForm {
-    color: var(--color2);
+    color: var(--text-on-surface);
 
     width: 100%;
     height: 100%;
     flex: 1 1 auto;
-    margin: 10px;
-    gap: 10px;
+    margin: 8px 0 0 0;
+    gap: 14px;
+    box-sizing: border-box;
+}
+.joinField {
+    display: flex;
+    flex-flow: column;
+    align-items: stretch;
+    gap: 6px;
+    box-sizing: border-box;
 }
 .joinFormLabel {
     text-align: left;
-
-    padding: 5px;
-
-    display: flex;
-    align-items: center;
+    padding: 0 2px;
+    display: block;
+    width: 100%;
+    white-space: normal;
+    overflow: visible;
+    line-height: 1.35;
+    box-sizing: border-box;
 }
 .usernameInput, .passwordInput {
-    width: 230px;
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 40px;
+}
+body:not(.connected) .usernameInput,
+body:not(.connected) .passwordInput {
+    min-height: 50px;
+    font-size: 1.05em;
+}
+.passwordFieldRow {
+    display: flex;
+    flex-flow: row;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+    box-sizing: border-box;
+}
+.passwordFieldRow .svcFieldInput,
+.passwordFieldRow .passwordInput {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.passwordRevealBtn {
+    flex: 0 0 auto;
+    min-width: 72px;
+    height: 40px;
+    padding: 0 10px;
+    box-sizing: border-box;
+}
+.passwordFieldRow .mcTextboxStyle {
+    height: 40px;
+}
+body:not(.connected) .joinSec .passwordRevealBtn,
+body:not(.connected) .joinSec .passwordFieldRow .mcTextboxStyle {
+    height: 50px;
+}
+.passwordRevealBtn .mcButtonStyleInner {
+    padding: 0 8px 4px 8px;
+    font-size: 0.95em;
 }
 .micSelect, .speakerSelect {
-    width: 270px;
+    width: 100%;
+    box-sizing: border-box;
+}
+.mcTextboxStyle:focus,
+.mcButtonStyle:focus-within {
+    outline: 2px solid var(--select-color2);
+    outline-offset: 1px;
 }
 
 .connectedSec {
-    padding: 0 10px 10px 10px;
+    /* Bottom padding kept tiny so the compose bar sits on the panel edge. */
+    padding: 0 10px 4px 10px;
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    box-sizing: border-box;
+    justify-content: flex-start;
+    align-items: stretch;
+    overflow: hidden;
+}
+.connectedSec > .svcScreens {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    width: 100%;
+}
+/* Every connected screen uses the same footprint as the hub. */
+.svcScreen.svcScreenActive {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    width: 100%;
+    box-sizing: border-box;
+    justify-content: flex-start;
+    align-items: stretch;
+}
+.svcScreen[data-screen="hub"].svcScreenActive {
+    gap: 6px;
+    padding-bottom: 0;
+}
+.svcScreen[data-screen="hub"] .svcPanel {
+    flex: 0 0 auto;
+    gap: 10px;
+}
+.svcScreen[data-screen="hub"] .flexDivider {
+    flex: 0 0 auto;
+}
+.svcScreen[data-screen="settings"].svcScreenActive,
+.svcScreen[data-screen="groups"].svcScreenActive,
+.svcScreen[data-screen="group-menu"].svcScreenActive,
+.svcScreen[data-screen="group-password"].svcScreenActive,
+.svcScreen[data-screen="create-group"].svcScreenActive,
+.svcScreen[data-screen="volumes"].svcScreenActive,
+.svcScreen[data-screen="mic"].svcScreenActive,
+.svcScreen[data-screen="speaker"].svcScreenActive {
+    gap: 8px;
+}
+.svcScreen[data-screen="settings"].svcScreenActive > .svcPanel,
+.svcScreen[data-screen="groups"].svcScreenActive > .svcPanel,
+.svcScreen[data-screen="group-menu"].svcScreenActive > .svcPanel,
+.svcScreen[data-screen="group-password"].svcScreenActive > .svcPanel,
+.svcScreen[data-screen="create-group"].svcScreenActive > .svcPanel,
+.svcScreen[data-screen="volumes"].svcScreenActive > .svcPanel {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
 }
 .pttBindBtnContainer {
     width: calc(100% - 4px);
+}
+
+/* —— SVC-style multi-screen panels —— */
+.svcScreens {
+    display: flex;
+    flex-flow: column;
+    width: 100%;
+}
+.svcScreen {
+    display: none;
+    flex-flow: column;
+    width: 100%;
+    gap: 8px;
+}
+.svcScreen.svcScreenActive {
+    display: flex;
+}
+.svcPanel {
+    background: var(--panel-bg);
+    border: 3px solid #1a1a1a;
+    box-shadow:
+        inset 2px 2px 0 var(--panel-hi),
+        inset -2px -2px 0 var(--panel-lo),
+        2px 2px 0 #000000;
+    padding: 12px 14px 14px;
+    display: flex;
+    flex-flow: column;
+    gap: 8px;
+    width: 100%;
+    box-sizing: border-box;
+}
+.svcPanelTitle {
+    margin: 0 0 4px;
+    text-align: center;
+    font-size: 1.15em;
+    color: #fff;
+    text-shadow: 2px 2px 0 #000;
+}
+.svcBigBtnRow {
+    display: flex;
+    gap: 10px;
+    width: 100%;
+}
+.svcBigBtn {
+    flex: 1;
+    min-height: 44px;
+    box-sizing: border-box;
+    background: var(--btn-face) !important;
+    border-color: #1a1a1a !important;
+    box-shadow:
+        inset 2px 2px 0 var(--btn-hi),
+        inset -2px -2px 0 var(--btn-lo),
+        2px 2px 0 #000 !important;
+}
+.svcBigBtn:hover {
+    background: var(--btn-face-hover) !important;
+}
+.svcIconRow {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    margin-top: 2px;
+}
+.svcIconWrap {
+    display: flex;
+}
+.svcIconBtn {
+    position: relative;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 2px solid #1a1a1a;
+    background: var(--btn-face);
+    box-shadow:
+        inset 2px 2px 0 var(--btn-hi),
+        inset -2px -2px 0 var(--btn-lo),
+        1px 1px 0 #000;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    image-rendering: pixelated;
+}
+.svcIconBtn:hover {
+    background: var(--btn-face-hover);
+    outline: 2px solid var(--select-color2);
+}
+.svcIconBtn .svcIconImg,
+.svcIconBtn .micActivityIndicator {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    box-shadow: none;
+    filter: none;
+}
+.svcIconBtn.muted .svcMuteSlash {
+    display: block;
+}
+.svcMuteSlash {
+    display: none;
+    position: absolute;
+    inset: 5px;
+    background: linear-gradient(
+        to top left,
+        transparent calc(50% - 2px),
+        #e02020 calc(50% - 2px),
+        #e02020 calc(50% + 2px),
+        transparent calc(50% + 2px)
+    );
+    pointer-events: none;
+    z-index: 2;
+}
+
+/* Speaker (deafen) — SVC-style cone + sound waves */
+.svcSpeakerIcon {
+    display: block;
+    width: 24px;
+    height: 18px;
+    color: #fff;
+    filter: drop-shadow(1px 1px 0 #222);
+    flex-shrink: 0;
+}
+.svcIconBtn.muted .svcSpeakerIcon {
+    opacity: 0.85;
+}
+
+/* Adjust Volumes: three vertical faders */
+.svcSlidersIcon {
+    position: relative;
+    display: block;
+    width: 22px;
+    height: 18px;
+    background:
+        linear-gradient(#fff, #fff) 2px 0 / 2px 100% no-repeat,
+        linear-gradient(#fff, #fff) 10px 0 / 2px 100% no-repeat,
+        linear-gradient(#fff, #fff) 18px 0 / 2px 100% no-repeat;
+}
+.svcSlidersIcon::before,
+.svcSlidersIcon::after {
+    content: "";
+    position: absolute;
+    width: 6px;
+    height: 4px;
+    background: #fff;
+    border: 1px solid #222;
+    box-sizing: border-box;
+}
+.svcSlidersIcon::before {
+    left: 0;
+    top: 3px;
+    box-shadow:
+        8px 8px 0 0 #fff,
+        8px 8px 0 1px #222,
+        16px 5px 0 0 #fff,
+        16px 5px 0 1px #222;
+}
+.svcSlidersIcon::after {
+    display: none;
+}
+.svcLeaveBtn {
+    width: auto !important;
+    min-width: 4.5em;
+    padding: 0 10px;
+    font-size: 0.85em;
+    color: #fff;
+    text-shadow: 1px 1px 0 #000;
+}
+.svcHubPtt {
+    margin-top: 4px;
+}
+.svcHubPtt.dev-hidden,
+.svcScreen [data-svg="ptt.controls"].dev-hidden {
+    display: none !important;
+}
+.svcFullBtn {
+    width: 100%;
+    min-height: 40px;
+    box-sizing: border-box;
+    background: var(--btn-face) !important;
+    box-shadow:
+        inset 2px 2px 0 var(--btn-hi),
+        inset -2px -2px 0 var(--btn-lo),
+        2px 2px 0 #000 !important;
+}
+.svcFullBtn:hover {
+    background: var(--btn-face-hover) !important;
+}
+.svcDeviceBtnRow {
+    display: flex;
+    flex-flow: row;
+    gap: 8px;
+    width: 100%;
+}
+.svcDeviceBtnRow > .svcFullBtn {
+    flex: 1 1 0;
+    min-width: 0;
+}
+.svcScreen[data-screen="settings"] .svcDeviceBtnRow {
+    margin-top: 2px;
+}
+.svcListArea {
+    background: #2b2b2b;
+    border: 2px solid #1a1a1a;
+    box-shadow: inset 1px 1px 0 #000, inset -1px -1px 0 #555;
+    max-height: 280px;
+    overflow-y: auto;
+    display: flex;
+    flex-flow: column;
+    gap: 2px;
+    padding: 4px;
+}
+.svcListRow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    text-align: left;
+    padding: 8px 10px;
+    border: none;
+    background: #3a3a3a;
+    color: #fff;
+    text-shadow: 1px 1px 0 #000;
+    cursor: pointer;
+    font: inherit;
+    box-sizing: border-box;
+}
+.svcListRow:hover {
+    background: #4a4a4a;
+}
+.svcListRow.selected {
+    background: #2a2a2a;
+    outline: 1px solid #555;
+}
+.svcListIcon {
+    position: relative;
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    image-rendering: pixelated;
+}
+.svcListCheck {
+    display: none;
+    position: absolute;
+    right: -4px;
+    bottom: -4px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #3d9e2e;
+    border: 1px solid #fff;
+    box-shadow: 0 0 0 1px #000;
+}
+.svcListCheck::after {
+    content: "";
+    position: absolute;
+    left: 3px;
+    top: 1px;
+    width: 4px;
+    height: 8px;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+.svcListRow.selected .svcListCheck {
+    display: block;
+}
+.svcListRow.svcListRowFocus {
+    outline: 2px solid var(--select-color2, #ffff55);
+}
+.svcListLabel {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.svcCurrentGroupBtn {
+    margin-bottom: 4px;
+    background: #3d6b2e !important;
+    color: #fff;
+    text-shadow: 1px 1px 0 #000;
+}
+.svcGroupLock {
+    display: block;
+    flex-shrink: 0;
+    width: 16px;
+    height: 18px;
+    margin-right: 2px;
+    box-sizing: border-box;
+    border: 2px solid #f0c040;
+    border-radius: 2px;
+    position: relative;
+    background: #5a4a10;
+}
+.svcGroupLock::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: -7px;
+    width: 8px;
+    height: 7px;
+    border: 2px solid #f0c040;
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+    box-sizing: border-box;
+}
+.svcGroupBadge {
+    flex-shrink: 0;
+    font-size: 0.7em;
+    opacity: 0.9;
+    padding: 2px 6px;
+    background: #222;
+    border: 1px solid #555;
+    color: #ddd;
+}
+.svcGroupBadgeJoined {
+    background: #2a6b2a;
+    border-color: #5fcf5f;
+    color: #fff;
+}
+.svcGroupRowJoined {
+    outline: 1px solid #5fcf5f;
+    background: #2f3f2f;
+}
+.svcGroupsList .svcListCheck {
+    display: none !important;
+}
+.svcMemberRow {
+    gap: 10px;
+    position: relative;
+}
+.svcMemberSelf {
+    outline: 1px solid #5fcf5f;
+    background: #2f3f2f;
+}
+.svcMemberAvatarWrap {
+    position: relative;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+}
+.svcMemberAvatar {
+    width: 32px;
+    height: 32px;
+    image-rendering: pixelated;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    border: 2px solid transparent;
+}
+.svcMemberAvatar.svcMemberSpeaking {
+    border-color: #ffffff;
+    box-shadow: 0 0 0 1px #ffffff;
+}
+.svcMemberMuteBadge {
+    display: none;
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 14px;
+    height: 14px;
+    background: #111 center / 12px 12px no-repeat;
+    /* Simple mic-off glyph (SVG data URI) */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23fff' d='M8 1a3 3 0 0 0-3 3v3a3 3 0 1 0 6 0V4a3 3 0 0 0-3-3z'/%3E%3Cpath fill='%23fff' d='M4 7a4 4 0 0 0 8 0h1a5 5 0 0 1-4.5 4.95V14h2v1H5.5v-1h2v-2.05A5 5 0 0 1 3 7h1z'/%3E%3Cpath stroke='%23e33' stroke-width='2' d='M2 2l12 12'/%3E%3C/svg%3E");
+    border: 1px solid #000;
+    image-rendering: pixelated;
+}
+.svcMemberMuted .svcMemberMuteBadge {
+    display: block;
+}
+.svcMemberRowInteractive {
+    cursor: default;
+}
+.svcMemberVolume {
+    display: none;
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: min(180px, 55%);
+    padding: 4px 6px;
+    background: #2a2a2a;
+    border: 1px solid #111;
+    box-shadow: 2px 2px 0 #000;
+    z-index: 2;
+    flex-flow: column;
+    gap: 2px;
+}
+.svcMemberRowInteractive:hover .svcMemberVolume,
+.svcMemberRowInteractive:focus-within .svcMemberVolume {
+    display: flex;
+}
+.svcMemberVolumeAmp {
+    font-size: 0.85em;
+    white-space: nowrap;
+}
+.svcMemberVolumeSlider {
+    width: 100%;
+}
+.svcGroupMembersList {
+    min-height: 140px;
+}
+.svcSliderWrap {
+    width: 100%;
+    display: flex;
+    flex-flow: column;
+    gap: 4px;
+}
+.svcSliderWrap .svcSlider,
+.micSettingBlock .svcSlider {
+    width: 100%;
+}
+.svcSliderCaption,
+.svcSliderLabel {
+    display: block;
+    position: static;
+    transform: none;
+    font-size: 0.9em;
+    color: #fff;
+    text-shadow: 1px 1px 0 #000;
+    margin-bottom: 2px;
+}
+.svcFieldBlock {
+    display: flex;
+    flex-flow: column;
+    gap: 4px;
+    width: 100%;
+    box-sizing: border-box;
+}
+.createGroupTypeToggle {
+    text-align: center;
+    user-select: none;
+}
+.createGroupTypeHint {
+    margin: 2px 0 0;
+    line-height: 1.35;
+    opacity: 0.9;
+    white-space: normal;
+}
+.svcFieldInput {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+.svcGroupsList {
+    min-height: 120px;
+}
+.svcListRowStatic {
+    cursor: default;
+    opacity: 0.85;
+}
+.svcListRowStatic:hover {
+    background: #3a3a3a;
+}
+.volumeList.svcListArea {
+    max-height: 260px;
+    gap: 6px;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 0;
 }
 
 body {
@@ -321,11 +2021,66 @@ body {
 body.connected .hiddenWhenConnected, body:not(.connected) .connectedSec, body:not(.connected) .statusLabel {
     display: none;
 }
+/* Join form: open mic/speaker list screens before connect */
+body:not(.connected).join-device-picker .connectedSec {
+    display: flex !important;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+body:not(.connected).join-device-picker .joinSec {
+    display: none !important;
+}
+body:not(.connected).join-device-picker .svcScreen:not([data-screen="mic"]):not([data-screen="speaker"]) {
+    display: none !important;
+}
+body:not(.connected).join-device-picker .svcScreen[data-screen="mic"].svcScreenActive,
+body:not(.connected).join-device-picker .svcScreen[data-screen="speaker"].svcScreenActive {
+    display: flex !important;
+}
+.joinDeviceBtn {
+    width: 100%;
+    min-height: 40px;
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: var(--btn-face) !important;
+    box-shadow:
+        inset 2px 2px 0 var(--btn-hi),
+        inset -2px -2px 0 var(--btn-lo),
+        2px 2px 0 #000 !important;
+}
 body.connected .joinBtnContainer {
     width: fit-content;
 }
+/*
+ * Connected header: same total height as before, but leave button sits
+ * slightly higher so it is not glued to the panel below.
+ * (was 10 top / 0 bottom → 4 top / 6 bottom)
+ */
 body.connected .joinSec {
-    padding: 10px 10px 0 10px;
+    padding: 4px 10px 6px 10px;
+    /* Solid bar so chat pixels cannot bleed under / into the top chrome. */
+    border-bottom: 1px solid rgba(0, 0, 0, 0.35);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+body.connected .joinHero {
+    padding-right: 0;
+}
+body.connected .joinContainer {
+    align-items: center;
+    min-height: 40px;
+}
+body.connected .joinBtnContainer {
+    align-self: center;
+    /* Nudge up within the header without growing the bar */
+    transform: translateY(-2px);
+}
+body.connected .joinForm {
+    margin: 0;
+    gap: 0;
+    height: auto;
+    flex: 0 0 auto;
 }
 
 .floatingWidgetsOverlay {
@@ -368,11 +2123,14 @@ body.connected .joinSec {
         flex-flow: column;
     }
 
+    .joinSec {
+        padding: 14px 12px;
+    }
     .usernameInput, .passwordInput {
-        width: calc(100% - 22px);
+        width: 100%;
     }
     .micSelect, .speakerSelect, .pttClearBtnContainer {
-        width: calc(100% - 4px);
+        width: 100%;
     }
 
     .micContainer {
@@ -386,6 +2144,26 @@ body.connected .joinSec {
     .floatingWidgetsOverlay {
         position: initial;
         bottom: auto;
+    }
+
+    .svcBigBtnRow {
+        flex-flow: column;
+    }
+    .svcDeviceBtnRow {
+        flex-flow: column;
+    }
+    .svcGainRow {
+        flex-flow: column;
+    }
+    .svcGainModeBtn {
+        width: 100%;
+        min-width: 0;
+    }
+    .svcPanel {
+        padding: 10px;
+    }
+    .svcListArea {
+        max-height: 220px;
     }
 }
 

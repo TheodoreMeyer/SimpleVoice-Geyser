@@ -1,7 +1,7 @@
 plugins {
     id 'java'
     id 'java-library'
-    id 'com.gradleup.shadow' version '9.4.0'
+    id 'com.gradleup.shadow' version '9.6.0'
 }
 
 repositories {
@@ -16,7 +16,9 @@ dependencies {
     // Optional at runtime. Only classes in velocity.geyser reference this API.
     compileOnly("org.geysermc.geyser:api:${geysermc_api_version}")
 
-    implementation("org.json:json:20250107")
+    implementation(project(":common"))
+    implementation("org.json:json:20260522")
+    implementation("org.yaml:snakeyaml:2.2")
     implementation("org.mindrot:jbcrypt:0.4")
     implementation("org.eclipse.jetty:jetty-server:11.0.25")
     implementation("org.eclipse.jetty:jetty-servlet:11.0.25")
@@ -45,7 +47,7 @@ tasks.processResources {
 
     from(project(":core").layout.projectDirectory.dir("web")) {
         into("web")
-        filesMatching("index.html") {
+        filesMatching("*.html") {
             filter { line ->
                 line.replace(
                         "@@GIT_COMMIT@@",

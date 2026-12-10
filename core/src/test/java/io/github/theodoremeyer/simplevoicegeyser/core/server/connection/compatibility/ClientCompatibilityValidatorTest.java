@@ -1,7 +1,7 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.server.connection.compatibility;
 
+import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.core.BuildInfo;
-import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.ConnectionStates;
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
 
@@ -17,36 +17,14 @@ class ClientCompatibilityValidatorTest {
             new ClientTypePolicy(true, List.of());
 
     @Test
-    void acceptsLegacyBrowserJoinWithMatchingBuild() {
+    void rejectsLegacyBrowserJoinWithoutClientType() {
         ClientCompatibilityResult result = validate(new JSONObject()
                 .put("type", "join")
                 .put("username", "PlayerName")
                 .put("password", "secret")
                 .put("build", BUILD_ID));
 
-        assertTrue(result.accepted());
-        assertEquals(ClientIdentity.web(SERVER_VERSION, BUILD_ID), result.identity());
-    }
-
-    @Test
-    void rejectsLegacyBrowserJoinWithoutBuildUsingExistingUpdateRequiredResult() {
-        ClientCompatibilityResult result = validate(new JSONObject()
-                .put("type", "join")
-                .put("username", "PlayerName")
-                .put("password", "secret"));
-
-        assertUpdateRequired(result, "Client missing build id. Update required.");
-    }
-
-    @Test
-    void rejectsLegacyBrowserJoinWithMismatchedBuildUsingExistingUpdateRequiredResult() {
-        ClientCompatibilityResult result = validate(new JSONObject()
-                .put("type", "join")
-                .put("username", "PlayerName")
-                .put("password", "secret")
-                .put("build", "other-build"));
-
-        assertUpdateRequired(result, "Outdated client. Please refresh.");
+        assertInvalidClientInfo(result);
     }
 
     @Test
@@ -69,6 +47,41 @@ class ClientCompatibilityValidatorTest {
 
         assertTrue(result.accepted());
         assertEquals(ClientIdentity.web(SERVER_VERSION, "other-build"), result.identity());
+    }
+
+    @Test
+    void acceptsWebPatchAndGitDifferenceWhenLatestIsNotRequired() {
+        ClientCompatibilityResult result = ClientCompatibilityValidator.validate(
+                joinWithClientType(new JSONObject()
+                        .put("type", "Web")
+                        .put("serverVersion", "0.2.8")
+                        .put("serverBuild", "different-git-hash")),
+                "0.2.0",
+                ALLOW_ALL,
+                false);
+        assertTrue(result.accepted());
+    }
+
+    @Test
+    void requiresExactReleaseButNotGitHashWhenLatestIsRequired() {
+        ClientCompatibilityResult matchingRelease = ClientCompatibilityValidator.validate(
+                joinWithClientType(new JSONObject()
+                        .put("type", "Web")
+                        .put("serverVersion", "0.2.0")
+                        .put("serverBuild", "different-git-hash")),
+                "0.2.0",
+                ALLOW_ALL,
+                true);
+        ClientCompatibilityResult wrongPatch = ClientCompatibilityValidator.validate(
+                joinWithClientType(new JSONObject()
+                        .put("type", "Web")
+                        .put("serverVersion", "0.2.1")
+                        .put("serverBuild", BUILD_ID)),
+                "0.2.0",
+                ALLOW_ALL,
+                true);
+        assertTrue(matchingRelease.accepted());
+        assertFalse(wrongPatch.accepted());
     }
 
     @Test
@@ -97,9 +110,54 @@ class ClientCompatibilityValidatorTest {
                 .put("serverVersion", "0.1.1")));
 
         assertFalse(result.accepted());
-        assertEquals("This app version is not compatible with this server. Update the app.", result.message());
+        assertEquals("This client targets an incompatible server release. Update required.", result.message());
         assertEquals(ConnectionStates.DisconnectCodes.OUTDATED_CLIENT.getCode(), result.closeCode());
-        assertEquals("app_protocol_unsupported", result.closeReason());
+        assertEquals("update_required", result.closeReason());
+    }
+
+    @Test
+    void acceptsSvgAppSameMajorMinorWhenRequireLatestIsFalse() {
+        ClientCompatibilityResult result = ClientCompatibilityValidator.validate(
+                joinWithClientType(new JSONObject()
+                        .put("type", "Svg-App")
+                        .put("serverVersion", "0.2.1")),
+                "0.2.0-SNAPSHOT",
+                ALLOW_ALL,
+                false
+        );
+
+        assertTrue(result.accepted());
+        assertEquals(ClientIdentity.svgApp("0.2.1", ""), result.identity());
+    }
+
+    @Test
+    void rejectsSvgAppOtherMajorMinorWhenRequireLatestIsFalse() {
+        ClientCompatibilityResult result = ClientCompatibilityValidator.validate(
+                joinWithClientType(new JSONObject()
+                        .put("type", "Svg-App")
+                        .put("serverVersion", "0.1.4")),
+                "0.2.0-SNAPSHOT",
+                ALLOW_ALL,
+                false
+        );
+
+        assertFalse(result.accepted());
+        assertEquals("update_required", result.closeReason());
+    }
+
+    @Test
+    void rejectsSvgAppPatchMismatchWhenRequireLatestIsTrue() {
+        ClientCompatibilityResult result = ClientCompatibilityValidator.validate(
+                joinWithClientType(new JSONObject()
+                        .put("type", "Svg-App")
+                        .put("serverVersion", "0.2.1")),
+                "0.2.0-SNAPSHOT",
+                ALLOW_ALL,
+                true
+        );
+
+        assertFalse(result.accepted());
+        assertEquals("update_required", result.closeReason());
     }
 
     @Test
@@ -181,7 +239,7 @@ class ClientCompatibilityValidatorTest {
     }
 
     private static ClientCompatibilityResult validate(JSONObject join, ClientTypePolicy policy) {
-        return ClientCompatibilityValidator.validate(join, SERVER_VERSION, BUILD_ID, policy);
+        return ClientCompatibilityValidator.validate(join, SERVER_VERSION, policy);
     }
 
     private static JSONObject joinWithClientType(JSONObject clientType) {

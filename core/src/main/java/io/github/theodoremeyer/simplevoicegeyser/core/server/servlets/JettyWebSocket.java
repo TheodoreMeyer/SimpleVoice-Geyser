@@ -1,13 +1,12 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.server.servlets;
 
+import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
-import io.github.theodoremeyer.simplevoicegeyser.core.audio.AudioSessionNegotiation;
-import io.github.theodoremeyer.simplevoicegeyser.core.audio.AudioTransportMode;
 import io.github.theodoremeyer.simplevoicegeyser.core.audio.MicAudioFormat;
-import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.SvgConnection;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth.ConnectionAuthenticator;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.packets.PacketHandler;
+import io.github.theodoremeyer.simplevoicegeyser.core.session.SessionNegotiation;
 import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.api.annotations.*;
 import org.json.JSONObject;
@@ -15,20 +14,15 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.UUID;
 
 /**
- * Represents a WebSocket connection to a client, handling both control messages and binary audio frames.
- * This class is responsible for managing the WebSocket lifecycle, including connection establishment,
- * message handling, and connection closure. It also manages the negotiation of audio transport modes and
- * microphone formats based on the client's capabilities and the server's configuration.
+ * Jetty WebSocket endpoint for SVG voice and control traffic.
  */
 @WebSocket
 public final class JettyWebSocket {
 
-    /**
-     * Authenticator for validating incoming WebSocket connections. This is used to ensure that only authorized clients can establish a connection.
-     * The authenticator checks the client's credentials and determines whether the connection should be accepted or rejected
-     */
+    /** Shared password / join authenticator for new sessions. */
     public static final ConnectionAuthenticator AUTHENTICATOR =
             new ConnectionAuthenticator();
 
@@ -36,43 +30,33 @@ public final class JettyWebSocket {
 
     private Session session;
     private SvgConnection connection;
+    private UUID pendingJoinUuid;
     private long binaryFrameCount = 0;
     private long binaryByteCount = 0;
     private long controlMessageCount = 0;
     private long joinAttemptCount = 0;
-    private long capabilityMessageCount = 0;
-    private AudioSessionNegotiation audioNegotiation;
+    private SessionNegotiation sessionNegotiation;
 
-    /**
-     * Create a client connection instance.
-     */
+    /** Jetty endpoint constructor. */
     public JettyWebSocket() {}
 
     /**
-     * Handles connection establishment.
-     * @param session the WebSocket session
+     * Initializes idle timeout for a new session.
+     *
+     * @param session new Jetty websocket session
      */
     @OnWebSocketConnect
     public void onConnect(Session session) {
-        try {
-            this.session = session;
-            session.setIdleTimeout(Duration.ofMinutes(SvgCore.getConfig().IDLE_TIMEOUT.get()));
-            AudioTransportMode preference = AudioTransportMode.fromConfig(SvgCore.getConfig());
-            boolean allowLegacyFallback = Boolean.TRUE.equals(SvgCore.getConfig().AUDIO_ALLOW_LEGACY_FALLBACK.get());
-
-            this.audioNegotiation = new AudioSessionNegotiation(preference, allowLegacyFallback,
-                    Boolean.TRUE.equals(SvgCore.getConfig().AUDIO_MIC_ALLOW_LEGACY.get()));
-            SvgCore.getLogger().info("[Websocket] WebSocket connected: " + session.getRemoteAddress());
-            SvgCore.getLogger().debug("WebSocket: Session opened remote=" + session.getRemoteAddress());
-        } catch (RuntimeException e) {
-            SvgCore.getLogger().severe("[WebSocket] Failed to initialize connection: " + e.getMessage());
-            closeWithError("Server audio configuration is invalid.");
-        }
+        this.session = session;
+        session.setIdleTimeout(Duration.ofMinutes(SvgCore.getConfig().IDLE_TIMEOUT.get()));
+        SvgCore.getLogger().info("[Websocket] WebSocket connected: " + session.getRemoteAddress());
+        SvgCore.getLogger().debug("WebSocket: Session opened remote=" + session.getRemoteAddress());
     }
 
     /**
-     * Handles incoming messages from the client. This method processes both control messages (JSON) and binary audio frames.
-     * @param message incoming message from the client
+     * Handles JSON control packets from the web client.
+     *
+     * @param message UTF-8 JSON object with a {@code type} field
      */
     @OnWebSocketMessage
     public void onMessage(String message) {
@@ -97,25 +81,21 @@ public final class JettyWebSocket {
 
             packetHandler.handle(this, json);
 
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             SvgCore.getLogger().severe("[VCBridge] Exception: " + e.getMessage());
             SvgCore.getLogger().debug("VCBridge: error reading client data", e);
-            sendRaw(ConnectionStates.MessageType.ERROR, "Unable to process websocket message.", false);
         }
     }
 
     /**
-     * Handles incoming binary messages from the client. This method processes audio frames sent by the client.
-     * @param buffer the byte array containing the binary data
-     * @param offset the starting offset in the buffer
-     * @param length the number of bytes to read from the buffer
+     * Forwards authenticated microphone binary frames to the in-game voice pipeline.
+     *
+     * @param buffer frame bytes
+     * @param offset start index in {@code buffer}
+     * @param length number of bytes in the frame
      */
     @OnWebSocketMessage
     public void onMessage(byte[] buffer, int offset, int length) {
-        if (buffer == null || offset < 0 || length < 0 || offset > buffer.length - length) {
-            SvgCore.getLogger().debug("WebSocket: Dropping invalid binary frame");
-            return;
-        }
         if (connection == null || !connection.isAuthenticated()) {
             SvgCore.getLogger().debug("WebSocket: Dropping pre-auth binary frame bytes=" + length);
             return;
@@ -135,34 +115,24 @@ public final class JettyWebSocket {
             );
         }
 
-        try {
-            if (connection.getAudioSender() != null) {
-                MicAudioFormat format = audioNegotiation == null
-                        ? MicAudioFormat.PCM16LE
-                        : audioNegotiation.getSelectedMicFormat();
-                if (!format.acceptsPacketLength(length)) {
-                    SvgCore.getLogger().debug("WebSocket: Dropping malformed " + format.protocolName()
-                            + " microphone frame bytes=" + length);
-                    return;
-                }
-                byte[] packet = Arrays.copyOfRange(buffer, offset, offset + length);
-                if (format == MicAudioFormat.OPUS) {
-                    connection.getAudioSender().sendEncodedOpus(packet);
-                } else {
-                    connection.getAudioSender().sendPcm16le(packet);
-                }
-            } else {
-                SvgCore.getLogger().debug("WebSocket: audioSender is null for uuid=" + connection.getUuid() + ", dropping binary frame");
+        if (connection.getAudioSender() != null) {
+            if (!MicAudioFormat.OPUS.acceptsPacketLength(length)) {
+                SvgCore.getLogger().debug("WebSocket: Dropping malformed opus"
+                        + " microphone frame bytes=" + length);
+                return;
             }
-        } catch (RuntimeException e) {
-            SvgCore.getLogger().debug("WebSocket: Failed to queue audio frame", e);
+            byte[] packet = Arrays.copyOfRange(buffer, offset, offset + length);
+            connection.getAudioSender().sendEncodedOpus(packet);
+        } else {
+            SvgCore.getLogger().debug("WebSocket: audioSender is null for uuid=" + connection.getUuid() + ", dropping binary frame");
         }
     }
 
     /**
-     * Handles the closure of the WebSocket connection. This method is called when the connection is closed, either by the client or the server.
-     * @param statusCode the status code indicating the reason for closure
-     * @param reason the reason for closure
+     * Tears down pending join state and removes the SVG connection from the manager.
+     *
+     * @param statusCode websocket close code
+     * @param reason     close reason from the client or server
      */
     @OnWebSocketClose
     public void onClose(int statusCode, String reason) {
@@ -172,8 +142,13 @@ public final class JettyWebSocket {
                         + " authenticated=" + (connection != null && connection.isAuthenticated())
                         + " controlMessages=" + controlMessageCount
                         + " binaryFrames=" + binaryFrameCount
-                        + " transport=" + (audioNegotiation == null ? "n/a" : audioNegotiation.summary())
+                        + " capabilities=" + (sessionNegotiation == null ? "n/a" : sessionNegotiation.getCapabilities())
         );
+
+        if (pendingJoinUuid != null) {
+            SvgCore.getPendingJoinWaiter().cancelForSocket(pendingJoinUuid, this);
+            pendingJoinUuid = null;
+        }
 
         if (connection != null) {
             SvgCore.getLogger().info(
@@ -193,8 +168,9 @@ public final class JettyWebSocket {
     }
 
     /**
-     * Handles errors that occur during the WebSocket connection. This method is called when an error is encountered.
-     * @param error the Throwable representing the error that occurred
+     * Logs websocket errors; timeouts and benign disconnects are downgraded.
+     *
+     * @param error throwable from Jetty
      */
     @OnWebSocketError
     public void onError(Throwable error) {
@@ -203,6 +179,12 @@ public final class JettyWebSocket {
 
             String sessionName = connection != null ? connection.getPlayer().getName() : "unknown session";
             SvgCore.getLogger().info("[WebSocket] Session timed out for " + sessionName);
+            return;
+        }
+
+        if (isBenignDisconnect(error)) {
+            SvgCore.getLogger().debug("WebSocket: benign disconnect", error);
+            return;
         }
 
         String type = error == null
@@ -217,45 +199,88 @@ public final class JettyWebSocket {
         SvgCore.getLogger().info("[WebSocket] Error: " + type + ": " + message);
     }
 
-    //Senders
+    private static boolean isBenignDisconnect(Throwable error) {
+        if (error == null) {
+            return false;
+        }
+        if (error instanceof java.nio.channels.ClosedChannelException
+                || error instanceof java.io.EOFException) {
+            return true;
+        }
+        if (error instanceof IOException) {
+            String message = error.getMessage();
+            if (message != null) {
+                String lower = message.toLowerCase();
+                return lower.contains("closed") || lower.contains("broken pipe");
+            }
+        }
+        return false;
+    }
 
     /**
-     * Send a Raw message to client
-     * @param type message type
-     * @param message message content
-     * @param fatal whether the message is fatal
+     * Sends a typed status or error line before the client is fully connected.
+     *
+     * @param type    message kind for the web UI
+     * @param message human-readable text
+     * @param fatal   whether the client should treat this as session-ending
      */
     public void sendRaw(ConnectionStates.MessageType type, String message, boolean fatal) {
+        sendRaw(type, message, fatal, false, -1);
+    }
+
+    /**
+     * Send a message to the client.
+     * @param type                message kind for the web UI
+     * @param message             human-readable text
+     * @param fatal               whether the client should treat this as session-ending
+     * @param waitingForMinecraft when true, web UI shows the pending-join panel
+     * @param joinTimeoutSeconds  countdown hint for the UI; ignored when {@code <= 0}
+     */
+    public void sendRaw(
+            ConnectionStates.MessageType type,
+            String message,
+            boolean fatal,
+            boolean waitingForMinecraft,
+            int joinTimeoutSeconds
+    ) {
         if (session == null || !session.isOpen()) {
             return;
+        }
+
+        if (fatal) {
+            String who = connection != null && connection.getPlayer() != null
+                    ? connection.getPlayer().getName()
+                    : "pre-auth";
+            SvgCore.getLogger().warning(
+                    "[WebSocket] Fatal to browser for " + who
+                            + " type=" + type.getJsonString()
+                            + " message=" + message
+            );
         }
 
         JSONObject json = new JSONObject();
         json.put("type", type.getJsonString());
         json.put("message", message);
         json.put("fatal", fatal);
+        if (waitingForMinecraft) {
+            json.put("waitingForMinecraft", true);
+            if (joinTimeoutSeconds > 0) {
+                json.put("joinTimeoutSeconds", joinTimeoutSeconds);
+            }
+        }
 
         try {
             session.getRemote().sendString(json.toString());
         } catch (IOException e) {
-            SvgCore.getLogger().debug("WebSocket: Failed to send raw packet", e);
-        }
-    }
-
-    private void closeWithError(String message) {
-        sendRaw(ConnectionStates.MessageType.ERROR, message, true);
-        if (session != null && session.isOpen()) {
-            try {
-                session.close(ConnectionStates.DisconnectCodes.FATAL_ERROR.getCode(), "server_initialization_failed");
-            } catch (Exception ignored) {
-            }
+            SvgCore.getLogger().warning("WebSocket: Failed to send raw packet: " + e.getMessage());
         }
     }
 
     /**
-     * Send a JSON message to the client
-     * @param json message
-     * @return success
+     * Sends a JSON control packet when the session is open.
+     *
+     * @param json payload to serialize
+     * @return {@code false} when the session is closed or send failed
      */
     public boolean sendJson(JSONObject json) {
         if (session == null || !session.isOpen()) {
@@ -272,61 +297,90 @@ public final class JettyWebSocket {
     }
 
     /**
-     * Enforces the microphone format policy based on the server's configuration and the client's capabilities.
-     * If the selected microphone format is not allowed, an error message is sent to the client and the connection is closed.
-     * @return true if the microphone format is allowed, false otherwise
+     * Rejects microphone frames until the required Opus capabilities are reported.
+     *
+     * @return {@code true} when binary mic data may be accepted
      */
     public boolean enforceMicFormatPolicy() {
-        boolean allowed = audioNegotiation == null
-                ? Boolean.TRUE.equals(SvgCore.getConfig().AUDIO_MIC_ALLOW_LEGACY.get())
-                : audioNegotiation.isMicFormatAllowed();
+        boolean allowed = sessionNegotiation != null
+                && sessionNegotiation.supports("opus-mic")
+                && sessionNegotiation.supports("opus-decode");
         if (allowed) {
             return true;
         }
         if (session != null && session.isOpen()) {
             sendRaw(ConnectionStates.MessageType.ERROR,
-                    "This server requires Opus microphone audio. Use an Opus-capable client.", true);
+                    "This client must support the current Opus audio protocol.", true);
             session.close(ConnectionStates.DisconnectCodes.FATAL_ERROR.getCode(),
                     "Opus microphone audio required");
         }
         return false;
     }
 
+
     /**
-     * get API connection object for this websocket
-     * @return {@link SvgConnection} object
+     * Authenticated SVG connection for this socket.
+     *
+     * @return connection, or null before join
      */
     public SvgConnection getConnection() {
         return connection;
     }
 
     /**
-     * Get the audio negotiation state.
-     * @return audio negotiation
+     * Client session information and capabilities.
+     *
+     * @return session information, or null before capabilities arrive
      */
-    public AudioSessionNegotiation getAudioNegotiation() {
-        return audioNegotiation;
+    public SessionNegotiation getSessionNegotiation() {
+        return sessionNegotiation;
     }
 
     /**
-     * Get the underlying Session.
-     * @return Session
+     * Underlying Jetty websocket session.
+     *
+     * @return Jetty session for this endpoint
      */
     public Session getSession() {
         return session;
     }
 
     /**
-     * Set the associated SvgConnection.
-     * @param connection connection
+     * Binds the authenticated connection after password join completes.
+     *
+     * @param connection active SVG connection
      */
     public void setConnection(SvgConnection connection) {
         this.connection = connection;
+        if (connection != null && sessionNegotiation != null) {
+            connection.setSessionNegotiation(sessionNegotiation);
+        }
     }
 
     /**
-     * Increment the join attempt count and return the new value.
-     * @return the updated join attempt count
+     * Marks this session as waiting for the player to join Minecraft.
+     *
+     * @param uuid player uuid
+     */
+    public void setPendingJoinUuid(UUID uuid) {
+        this.pendingJoinUuid = uuid;
+    }
+
+    /**
+     * Clears the pending-join marker when it still matches {@code uuid}.
+     *
+     * @param uuid player uuid
+     */
+    public void clearPendingJoinUuid(UUID uuid) {
+        if (uuid != null && uuid.equals(this.pendingJoinUuid)) {
+            this.pendingJoinUuid = null;
+        }
+    }
+
+    /**
+     * Increments join-attempt telemetry for this session.
+     *
+     * @return updated attempt count
      */
     public long addJoinAttempt() {
         ++joinAttemptCount;
@@ -334,19 +388,12 @@ public final class JettyWebSocket {
     }
 
     /**
-     * Increment the capability message count and return the new value.
-     * @return the updated capability message count
+     * Stores client session information after capability validation.
+     *
+     * @param sessionNegotiation client session information
      */
-    public long addCapabilityMessage() {
-        ++capabilityMessageCount;
-        return capabilityMessageCount;
-    }
-
-    /**
-     * Set the audio negotiation state for this WebSocket.
-     * @param audioNegotiation the AudioSessionNegotiation instance to set
-     */
-    public void setAudioNegotiation(AudioSessionNegotiation audioNegotiation) {
-        this.audioNegotiation = audioNegotiation;
+    public void setSessionNegotiation(SessionNegotiation sessionNegotiation) {
+        this.sessionNegotiation = sessionNegotiation;
+        if (connection != null) connection.setSessionNegotiation(sessionNegotiation);
     }
 }
