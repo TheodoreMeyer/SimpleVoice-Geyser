@@ -45,9 +45,11 @@ tasks.processResources {
         )
     }
 
-    from(project(":core").layout.projectDirectory.dir("web")) {
+    dependsOn(rootProject.bundleWebAssetsTask)
+
+    from(rootProject.layout.projectDirectory.dir("web/def")) {
         into("web")
-        filesMatching("*.html") {
+        filesMatching("**/*.html") {
             filter { line ->
                 line.replace(
                         "@@GIT_COMMIT@@",
@@ -55,7 +57,7 @@ tasks.processResources {
                 ).replace("@@PROJECT_VERSION@@", project.version.toString())
             }
         }
-        filesMatching("manifest.json") {
+        filesMatching("**/manifest.json") {
             filter { line ->
                 line.replace(
                         "@@PROJECT_VERSION@@",
@@ -63,6 +65,10 @@ tasks.processResources {
                 )
             }
         }
+    }
+
+    from(rootProject.layout.buildDirectory.dir("web-bundle")) {
+        into("web")
     }
 }
 

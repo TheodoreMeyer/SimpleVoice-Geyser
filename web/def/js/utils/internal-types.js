@@ -1,4 +1,6 @@
 /**
+ * Default-UI element typedefs (DOM). Kept out of {@code web/lib}.
+ *
  * @typedef {Object} FormElements
  * @property {HTMLFormElement} formEl
  * @property {HTMLButtonElement} joinButton
@@ -85,26 +87,6 @@
  */
 
 /**
- * UI elements used by SvgClient.
- *
- * @typedef {Object} SvgUIElements
- * @property {FormElements} form
- * @property {AudioElements} audio
- * @property {PttElements} ptt
- * @property {ScreenElements} screens
- */
-
-/**
- * Configuration accepted by SvgClient.
- *
- * @typedef {Object} SvgClientOptions
- * @property {SvgUIElements} ui
- * @property {ChatElements} chat
- */
-
-/**
- * Browser audio capability information.
- *
  * @typedef {Object} AudioRuntime
  * @property {boolean} audioContextSupported
  * @property {boolean} workletSupported
@@ -113,6 +95,16 @@
  * @property {boolean} canSelectOutput
  * @property {number} [sampleRate]
  * @property {string} degradedReason
+ */
+
+/**
+ * @typedef {Object} SvgUIOptions
+ * @property {FormElements} form
+ * @property {AudioElements} audio
+ * @property {PttElements} ptt
+ * @property {ScreenElements} screens
+ * @property {import('../svg-api.js').SvgClient} client
+ * @property {AudioRuntime} [audioRuntime]
  */
 
 export {};

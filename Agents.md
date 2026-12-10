@@ -58,7 +58,7 @@ Testing is expected to have been complete before a PR is opened, and the tests s
 - `spigot` - the plugin for Bukkit-based servers, which contains the plugin that allows clients to connect to the voice chat server.
 - `velocity` - the plugin for Velocity servers, which contains a proxy server to forward connections to the relevant backend server using Svg.
 - `docs` - the documentation for the project, which contains all user-facing documentation.
-- `core/web` - the web server for the project, which contains the web server that allows clients to connect to the voice chat server.
+- `web/` - browser voice client sources (`web/lib` protocol/audio library, `web/def` default UI). Gradle `bundleWebAssets` ships flattened jar `web/` (`index.html` + UI + `svg.js` + worklets).
 
 ## When in doubt
 

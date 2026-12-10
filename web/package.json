@@ -1,0 +1,10 @@
+{
+  "name": "simplevoice-geyser-web",
+  "private": true,
+  "scripts": {
+    "build:lib": "esbuild lib/js/client.js --bundle --format=iife --platform=browser --target=es2020 --outfile=../build/web-bundle/svg.js --sourcemap"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

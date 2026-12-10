@@ -6,11 +6,13 @@ project: simplevoicegeyser
 
 # Web Asset Overrides
 
-Simple Voice Geyser ships the voice web client inside the plugin JAR. The important entry files are:
+Simple Voice Geyser ships the voice web client inside the plugin JAR as a **flattened** `web/` tree:
 
-* `index.html` — page shell and SVC-style screens (`data-screen`, `data-svg` hooks)
-* `css/v2.css` — layout and Minecraft/SVC look (this is the active stylesheet; older docs mentioned `styles.css`)
-* `js/` — ES modules (`ui.js`, `audio/`, `groups.js`, …)
+* `index.html`, `css/`, `js/`, `images/`, `manifest.json` — default UI (built from repo `web/def/`)
+* `svg.js` (+ `svg.js.map`) — bundled protocol/audio library (from repo `web/lib/` via esbuild)
+* `audio/microphone.js`, `audio/speaker.js` — AudioWorklets (unbundled)
+
+Source layout in the repo remains `web/lib` (library) + `web/def` (default UI). See `web/lib/README.md` for the public `SvgClient` API.
 
 These files are extracted to:
 
@@ -18,7 +20,7 @@ These files are extracted to:
 plugins/SimpleVoice-Geyser/web/
 ```
 
-On Fabric the folder is `config/SimpleVoice-Geyser/web/`. Edit files there to customize the UI.
+On Fabric the folder is `config/SimpleVoice-Geyser/web/`. Edit files there to customize the UI. **Wipe this folder after upgrades** so stale `def/` + `lib/` trees (or old `index.html`) do not linger.
 
 > If your network uses the Velocity proxy, players load the voice page from the proxy, which serves only the files bundled in its own jar. Changes to a backend's `web` folder do not apply to them.
 

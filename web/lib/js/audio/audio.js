@@ -56,8 +56,21 @@ export class SvgAudio {
         return window.AudioContext || window.webkitAudioContext || null;
     }
 
+    /**
+     * Worklets stay unbundled beside {@code svg.js} at {@code /audio/*.js}.
+     * {@code import.meta.url} is wrong inside the IIFE bundle.
+     *
+     * @param {string} moduleName e.g. {@code microphone.js}
+     * @returns {string}
+     */
     resolveAudioModuleUrl(moduleName) {
-        return new URL(moduleName, import.meta.url).href;
+        const base = (typeof globalThis !== "undefined" && globalThis.SVG_AUDIO_BASE)
+            || "/audio/";
+        const root = base.endsWith("/") ? base : `${base}/`;
+        if (typeof window !== "undefined" && window.location?.origin) {
+            return new URL(moduleName, new URL(root, window.location.origin)).href;
+        }
+        return `${root}${moduleName}`;
     }
 
     async initAudio() {

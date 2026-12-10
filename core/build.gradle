@@ -41,12 +41,15 @@ tasks.processResources {
     inputs.property("gitCommit", gitCommit)
     inputs.property("projectVersion", project.version.toString())
 
+    dependsOn(rootProject.bundleWebAssetsTask)
+
     from(sourceSets.main.resources.srcDirs)
 
-    from("web") {
+    // Flattened default UI (web/def → jar web/) + bundled svg.js / worklets
+    from(rootProject.layout.projectDirectory.dir("web/def")) {
         into("web")
 
-        filesMatching("*.html") {
+        filesMatching("**/*.html") {
             filter { line ->
                 line.replace(
                         "@@GIT_COMMIT@@",
@@ -57,7 +60,7 @@ tasks.processResources {
                 )
             }
         }
-        filesMatching("manifest.json") {
+        filesMatching("**/manifest.json") {
             filter { line ->
                 line.replace(
                         "@@PROJECT_VERSION@@",
@@ -65,6 +68,10 @@ tasks.processResources {
                 )
             }
         }
+    }
+
+    from(rootProject.layout.buildDirectory.dir("web-bundle")) {
+        into("web")
     }
 }
 
