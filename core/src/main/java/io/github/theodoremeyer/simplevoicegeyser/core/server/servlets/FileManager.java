@@ -35,7 +35,7 @@ class FileManager {
      * {@code index.html}; instead {@link #syncEmbeddedBuildId(File, String)}
      * patches only the build-id markers so joins stay in sync with the jar.
      */
-    private static final String ENTRY_HTML = "index.html";
+    private static final String ENTRY_HTML = "def/index.html";
 
     /**
      * Local directory where web files are stored.

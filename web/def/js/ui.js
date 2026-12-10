@@ -1,19 +1,19 @@
-import {Logger} from "./utils/logger.js";
+import {Logger} from "../../lib/js/utils/logger.js";
 import {SvgLang} from "./utils/lang.js";
 import {bindPasswordReveal} from "./utils/password-reveal.js";
 import {PttController} from "./ptt.js";
-import {SvgAudio} from "./audio/audio.js";
+import {SvgAudio} from "../../lib/js/audio/audio.js";
 import {AdjustVolumesUI} from "./volumes.js";
 import {GroupsUI} from "./groups.js";
 import {ScreenRouter} from "./screens.js";
-import {getPrefs, setMaster, isDeafened, toggleDeafen} from "./audio/receive-volumes.js";
+import {getPrefs, setMaster, isDeafened, toggleDeafen} from "../../lib/js/audio/receive-volumes.js";
 import {hidePlayerIdentity, showPlayerIdentity} from "./player-identity.js";
 import {setPopoutHandoffProvider} from "./theme.js";
-import {createHandoffPayload, takeHandoffCredentials} from "./session-handoff.js";
+import {createHandoffPayload, takeHandoffCredentials} from "../../lib/js/session-handoff.js";
 
 /**
  * @import {SvgUIOptions} from "./utils/internal-types.js"
- * @import {PttElements} from "./utils/types.js"
+ * @import {PttElements} from "../../lib/js/utils/types.js"
  */
 
 const VAD_SLIDER_KEY = "svgVadSensitivity";

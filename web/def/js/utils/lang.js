@@ -17,7 +17,7 @@
 //
 // Thank You!
 
-import {Logger} from "./logger.js";
+import {Logger} from "../../../lib/js/utils/logger.js";
 
 export class SvgLang {
     static #htmlTranslation = {

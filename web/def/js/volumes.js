@@ -6,8 +6,8 @@ import {
     setMaster,
     setOther,
     setPlayer
-} from "./audio/receive-volumes.js";
-import {mcHeadsUrl, SKIN_FALLBACK} from "./skin-url.js";
+} from "../../lib/js/audio/receive-volumes.js";
+import {mcHeadsUrl, SKIN_FALLBACK} from "../../lib/js/skin-url.js";
 
 const DEFAULT_AVATAR = SKIN_FALLBACK;
 const AVATAR_SIZE = 48;

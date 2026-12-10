@@ -1,9 +1,10 @@
 import {hidePlayerIdentity, initPlayerIdentity} from "./player-identity.js";
-import {setFloodgateUsernamePrefix} from "./skin-url.js";
+import {setFloodgateUsernamePrefix} from "../../lib/js/skin-url.js";
 import {initTheme} from "./theme.js";
 import {SvgBuilder} from "./utils/builder.js";
 import {SvgLang} from "./utils/lang.js";
-import {SvgWebSocket} from "./websocket.js";
+import {SvgWebSocket} from "../../lib/js/websocket.js";
+import {CallableEvent} from "../../lib/js/events.js";
 
 // Safety net if the inline cleaner in index.html did not run
 try {
@@ -108,6 +109,7 @@ client.webSocketController.addEventListener("statusChange", (status) => {
     if (status.connected) {
         stopPendingJoinCountdown();
         document.body.classList.add("connected");
+        client.callEvent(CallableEvent.ON_JOIN, status);
         // Disable join credentials so browsers stop treating chat as a password/username field.
         const username = document.getElementById("username");
         const password = document.getElementById("password");
