@@ -1,9 +1,8 @@
-import {getConnectedGamepad, getGamepadButtonName} from "../../lib/js/gamepad.js";
-import {Logger} from "../../lib/js/utils/logger.js";
+import {getConnectedGamepad, getGamepadButtonName, Logger} from "./svg-api.js";
 import {SvgLang} from "./utils/lang.js";
 
 /**
- * @import {PttElements} from "../../lib/js/utils/types.js"
+ * @import {PttElements} from "./utils/internal-types.js"
  */
 
 const TRANSMIT_MODE_KEY = "svgTransmitMode";

@@ -4,7 +4,7 @@
  */
 
 import { SvgLang } from "./utils/lang.js";
-import { mcHeadsUrl, resolveSkinIdentifier, SKIN_FALLBACK } from "../../lib/js/skin-url.js";
+import { mcHeadsUrl, resolveSkinIdentifier, SKIN_FALLBACK } from "./svg-api.js";
 
 const VIEW_KEY = "svg.ui.skinView";
 

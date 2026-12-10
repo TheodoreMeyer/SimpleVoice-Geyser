@@ -2,6 +2,8 @@ build/
 .idea/
 .vscode/
 .gradle/
+web/node_modules/
+
 gradlew
 gradlew.bat
 run/

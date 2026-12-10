@@ -1,14 +1,15 @@
 import {SvgLang} from "./utils/lang.js";
 import {bindPasswordReveal} from "./utils/password-reveal.js";
 import {setPlayerIdentityUuid} from "./player-identity.js";
-import {mcHeadsUrl, SKIN_FALLBACK} from "../../lib/js/skin-url.js";
 import {
+    mcHeadsUrl,
+    SKIN_FALLBACK,
     getPlayerPercent,
     isSpeaking,
     onSpeakingChange,
     onVolumesChange,
     setPlayer
-} from "../../lib/js/audio/receive-volumes.js";
+} from "./svg-api.js";
 
 const DEFAULT_AVATAR = SKIN_FALLBACK;
 

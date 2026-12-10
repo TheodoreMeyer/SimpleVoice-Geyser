@@ -41,10 +41,12 @@ tasks.processResources {
     inputs.property("gitCommit", gitCommit)
     inputs.property("projectVersion", project.version.toString())
 
+    dependsOn(rootProject.bundleWebAssetsTask)
+
     from(sourceSets.main.resources.srcDirs)
 
-    // Repo-root web/ (lib + def); still packaged as jar classpath web/**
-    from(rootProject.layout.projectDirectory.dir("web")) {
+    // Flattened default UI (web/def → jar web/) + bundled svg.js / worklets
+    from(rootProject.layout.projectDirectory.dir("web/def")) {
         into("web")
 
         filesMatching("**/*.html") {
@@ -66,6 +68,10 @@ tasks.processResources {
                 )
             }
         }
+    }
+
+    from(rootProject.layout.buildDirectory.dir("web-bundle")) {
+        into("web")
     }
 }
 

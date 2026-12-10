@@ -6,16 +6,13 @@ project: simplevoicegeyser
 
 # Web Asset Overrides
 
-Simple Voice Geyser ships the voice web client inside the plugin JAR, split as:
+Simple Voice Geyser ships the voice web client inside the plugin JAR as a **flattened** `web/` tree:
 
-* `web/def/` — default UI (`index.html`, `css/`, UI JS)
-* `web/lib/` — UI-independent protocol/audio client (for custom sites; see `web/lib/README.md`)
+* `index.html`, `css/`, `js/`, `images/`, `manifest.json` — default UI (built from repo `web/def/`)
+* `svg.js` (+ `svg.js.map`) — bundled protocol/audio library (from repo `web/lib/` via esbuild)
+* `audio/microphone.js`, `audio/speaker.js` — AudioWorklets (unbundled)
 
-Important default-UI entry files:
-
-* `def/index.html` — page shell and SVC-style screens (`data-screen`, `data-svg` hooks)
-* `def/css/v2.css` — layout and Minecraft/SVC look
-* `def/js/` — default UI modules; `lib/js/` — websocket/audio
+Source layout in the repo remains `web/lib` (library) + `web/def` (default UI). See `web/lib/README.md` for the public `SvgClient` API.
 
 These files are extracted to:
 
@@ -23,7 +20,7 @@ These files are extracted to:
 plugins/SimpleVoice-Geyser/web/
 ```
 
-On Fabric the folder is `config/SimpleVoice-Geyser/web/`. Edit files there to customize the UI. Wipe this folder after upgrades so `def/` + `lib/` extract cleanly.
+On Fabric the folder is `config/SimpleVoice-Geyser/web/`. Edit files there to customize the UI. **Wipe this folder after upgrades** so stale `def/` + `lib/` trees (or old `index.html`) do not linger.
 
 > If your network uses the Velocity proxy, players load the voice page from the proxy, which serves only the files bundled in its own jar. Changes to a backend's `web` folder do not apply to them.
 
@@ -171,7 +168,7 @@ To restore the current version of a web file bundled with Simple Voice Geyser:
 For example:
 
 ```text
-plugins/SimpleVoice-Geyser/web/def/index.html
+plugins/SimpleVoice-Geyser/web/index.html
 ```
 
 After the file is deleted, Simple Voice Geyser extracts the current version from the plugin JAR during startup.
