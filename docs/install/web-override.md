@@ -6,11 +6,16 @@ project: simplevoicegeyser
 
 # Web Asset Overrides
 
-Simple Voice Geyser ships the voice web client inside the plugin JAR. The important entry files are:
+Simple Voice Geyser ships the voice web client inside the plugin JAR, split as:
 
-* `index.html` — page shell and SVC-style screens (`data-screen`, `data-svg` hooks)
-* `css/v2.css` — layout and Minecraft/SVC look (this is the active stylesheet; older docs mentioned `styles.css`)
-* `js/` — ES modules (`ui.js`, `audio/`, `groups.js`, …)
+* `web/def/` — default UI (`index.html`, `css/`, UI JS)
+* `web/lib/` — UI-independent protocol/audio client (for custom sites; see `web/lib/README.md`)
+
+Important default-UI entry files:
+
+* `def/index.html` — page shell and SVC-style screens (`data-screen`, `data-svg` hooks)
+* `def/css/v2.css` — layout and Minecraft/SVC look
+* `def/js/` — default UI modules; `lib/js/` — websocket/audio
 
 These files are extracted to:
 
@@ -18,7 +23,7 @@ These files are extracted to:
 plugins/SimpleVoice-Geyser/web/
 ```
 
-On Fabric the folder is `config/SimpleVoice-Geyser/web/`. Edit files there to customize the UI.
+On Fabric the folder is `config/SimpleVoice-Geyser/web/`. Edit files there to customize the UI. Wipe this folder after upgrades so `def/` + `lib/` extract cleanly.
 
 > If your network uses the Velocity proxy, players load the voice page from the proxy, which serves only the files bundled in its own jar. Changes to a backend's `web` folder do not apply to them.
 
@@ -166,7 +171,7 @@ To restore the current version of a web file bundled with Simple Voice Geyser:
 For example:
 
 ```text
-plugins/SimpleVoice-Geyser/web/index.html
+plugins/SimpleVoice-Geyser/web/def/index.html
 ```
 
 After the file is deleted, Simple Voice Geyser extracts the current version from the plugin JAR during startup.

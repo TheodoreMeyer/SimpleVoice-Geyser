@@ -1,4 +1,5 @@
-import {SvgClient} from "../client.js";
+import {SvgClient} from "../../../lib/js/client.js";
+import {SvgUI} from "../ui.js";
 
 /**
  * Maps SvgClientOptions to HTML data-svg attributes.
@@ -137,11 +138,26 @@ export class SvgBuilder {
 
     /**
      * Builds a SvgClient using the configured HTML.
+     * Default UI is mounted from {@code web/def} after {@link SvgClient#start}.
      *
      * @returns {SvgClient}
      */
     build() {
-        return new SvgClient(this.#resolveObject(ELEMENTS));
+        const options = this.#resolveObject(ELEMENTS);
+        const client = new SvgClient(options);
+        const startProtocol = client.start.bind(client);
+        client.start = async () => {
+            await startProtocol();
+            client.ui = new SvgUI({
+                webSocketController: client.webSocketController,
+                audioRuntime: client.audioRuntime,
+                audioController: client.audioController,
+                ...client.options.ui
+            });
+            await client.ui.init();
+            return client;
+        };
+        return client;
     }
 
     /**

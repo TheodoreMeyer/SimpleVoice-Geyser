@@ -1,9 +1,9 @@
 /**
- * @import {FormElements} from "./types.js"
- * @import {AudioElements} from "./types.js"
- * @import {PttElements} from "./types.js"
- * @import {ScreenElements} from "./types.js"
- * @import {AudioRuntime} from "./types.js"
+ * @import {FormElements} from "../../../lib/js/utils/types.js"
+ * @import {AudioElements} from "../../../lib/js/utils/types.js"
+ * @import {PttElements} from "../../../lib/js/utils/types.js"
+ * @import {ScreenElements} from "../../../lib/js/utils/types.js"
+ * @import {AudioRuntime} from "../../../lib/js/utils/types.js"
  */
 
 /**
