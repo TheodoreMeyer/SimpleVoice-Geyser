@@ -284,6 +284,30 @@ class FileManager {
 
         File targetFile = new File(webDirectory, outputPath);
 
+        try {
+            File canonicalBaseDirectory = webDirectory.getCanonicalFile();
+            File canonicalTargetFile = targetFile.getCanonicalFile();
+
+            if (!canonicalTargetFile.toPath().startsWith(canonicalBaseDirectory.toPath())) {
+                SvgCore.getLogger().warning(
+                        "Blocked unsafe resource path outside web directory: "
+                                + outputPath
+                );
+                return;
+            }
+
+            targetFile = canonicalTargetFile;
+        } catch (IOException e) {
+            SvgCore.getLogger().warning(
+                    "Failed to validate resource output path: "
+                            + outputPath
+                            + " ("
+                            + e.getMessage()
+                            + ")"
+            );
+            return;
+        }
+
         try (InputStream input = FileManager.class.getResourceAsStream(resourcePath)) {
 
             if (input == null) {
