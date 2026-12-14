@@ -42,6 +42,8 @@ export class SvgWebSocket {
         this.ws = null;
         this.reconnectTimeout = null;
         this.lastCredentials = null;
+        this.lastTicket = null;
+        this.lastTicketIssuedAt = 0;
         this.connectAttempt = 0;
         this.micEncoder = null;
         this.micEncoderGeneration = 0;
@@ -91,9 +93,20 @@ export class SvgWebSocket {
 
     connect(username, password, onStatusChange) {
         this.lastCredentials = { username, password };
+        this.lastTicket = null;
+        this.lastTicketIssuedAt = 0;
         this.#resetState();
         this.addEventListener("statusChange", onStatusChange);
         this.#createSocket();
+    }
+
+    connectWithTicket(username, ticket, onStatusChange) {
+        this.lastCredentials = {username, password: ""};
+        this.lastTicket = null;
+        this.lastTicketIssuedAt = 0;
+        this.#resetState();
+        this.addEventListener("statusChange", onStatusChange);
+        this.#createSocket(ticket);
     }
 
     addEventListener(type, listener, persistsAfterConnection = false) {
@@ -137,7 +150,7 @@ export class SvgWebSocket {
         this.#removeTemporaryEventListeners();
     }
 
-    async #createSocket() {
+    async #createSocket(handoffTicket = null) {
         this.#resetMicNegotiation();
         this.hasJoined = false;
         const attempt = ++this.connectAttempt;
@@ -167,7 +180,7 @@ export class SvgWebSocket {
         const wsUrl = new URL("ws", pageUrl);
         wsUrl.protocol = protocol;
 
-        const ticket = await this.#login(new URL("auth", pageUrl).href);
+        const ticket = handoffTicket || await this.#login(new URL("auth", pageUrl).href);
         if (attempt !== this.connectAttempt || ticket === null) return;
 
         // The ticket rides in the subprotocol list because browsers cannot set headers on a WebSocket.
@@ -434,6 +447,8 @@ export class SvgWebSocket {
         }
 
         if (data?.ok === true && typeof data.ticket === "string") {
+            this.lastTicket = data.ticket;
+            this.lastTicketIssuedAt = Date.now();
             if (!this.lastCredentials.username && typeof data.username === "string") {
                 this.lastCredentials.username = data.username;
             }
@@ -509,6 +524,8 @@ export class SvgWebSocket {
         this.connectAttempt++;
         this.manualClose = true;
         this.lastCredentials = null;
+        this.lastTicket = null;
+        this.lastTicketIssuedAt = 0;
         this.hasJoined = false;
         this.fatalAuthError = false;
         this.reconnectAttempts = 0;

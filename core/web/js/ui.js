@@ -6,10 +6,10 @@ import {SvgAudio} from "./audio/audio.js";
 import {AdjustVolumesUI} from "./volumes.js";
 import {GroupsUI} from "./groups.js";
 import {ScreenRouter} from "./screens.js";
-import {getPrefs, setMaster, isDeafened, toggleDeafen} from "./audio/receive-volumes.js";
+import {getPrefs, isDeafened, setMaster, toggleDeafen} from "./audio/receive-volumes.js";
 import {hidePlayerIdentity, showPlayerIdentity} from "./player-identity.js";
 import {setPopoutHandoffProvider} from "./theme.js";
-import {createHandoffPayload, takeHandoffCredentials} from "./session-handoff.js";
+import {createHandoffPayload, takeHandoffTicket} from "./session-handoff.js";
 
 /**
  * @import {SvgUIOptions} from "./utils/internal-types.js"
@@ -317,6 +317,8 @@ export class SvgUI {
 
     async init() {
 
+        let handoffTicket = null;
+
         const {
             formEl,
             joinButton,
@@ -510,8 +512,11 @@ export class SvgUI {
                     return;
                 }
 
-                this.webSocketController.connect(usernameInput.value,
-                    passwordInput.value,
+            const connect = handoffTicket
+                ? this.webSocketController.connectWithTicket.bind(this.webSocketController, usernameInput.value, handoffTicket)
+                : this.webSocketController.connect.bind(this.webSocketController, usernameInput.value, passwordInput.value);
+            handoffTicket = null;
+            connect(
 
                     async (status) => {
                         if (status.waitingForMinecraft) {
@@ -657,20 +662,20 @@ export class SvgUI {
             );
         }
 
-        // Pop-out: hand off the live session (no password in the URL).
+        // Pop-out: hand off a short-lived /auth WebSocket ticket.
         setPopoutHandoffProvider(() => {
-            const creds = this.webSocketController?.lastCredentials;
-            if (!creds?.username) {
+            const ticket = this.webSocketController?.lastTicket;
+            if (!ticket || Date.now() - this.webSocketController.lastTicketIssuedAt >= 55_000) {
                 return null;
             }
-            return createHandoffPayload(creds);
+            return createHandoffPayload({ticket});
         });
 
-        const handoff = await takeHandoffCredentials();
-        if (handoff?.username && !this.webSocketController.isConnected()) {
-            usernameInput.value = handoff.username;
-            passwordInput.value = handoff.password || "";
-            formEl.requestSubmit();
+        const handoff = await takeHandoffTicket();
+        if (handoff?.ticket && !this.webSocketController.isConnected()) {
+            handoffTicket = handoff.ticket;
+            passwordInput.value = "";
+            formEl.dispatchEvent(new Event("submit", {bubbles: true, cancelable: true}));
         }
     }
 
