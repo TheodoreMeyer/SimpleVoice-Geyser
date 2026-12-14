@@ -6,6 +6,7 @@ import io.github.theodoremeyer.simplevoicegeyser.core.audio.MicAudioFormat;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.SvgConnection;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth.ConnectionAuthenticator;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.packets.PacketHandler;
+import io.github.theodoremeyer.simplevoicegeyser.core.server.packets.SessionJoin;
 import io.github.theodoremeyer.simplevoicegeyser.core.session.SessionNegotiation;
 import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.api.annotations.*;
@@ -36,9 +37,15 @@ public final class JettyWebSocket {
     private long controlMessageCount = 0;
     private long joinAttemptCount = 0;
     private SessionNegotiation sessionNegotiation;
+    private final ConnectionAuthenticator.Redeemed ticket;
 
-    /** Jetty endpoint constructor. */
-    public JettyWebSocket() {}
+    public JettyWebSocket() {
+        this(null);
+    }
+
+    public JettyWebSocket(ConnectionAuthenticator.Redeemed ticket) {
+        this.ticket = ticket;
+    }
 
     /**
      * Initializes idle timeout for a new session.
@@ -51,6 +58,9 @@ public final class JettyWebSocket {
         session.setIdleTimeout(Duration.ofMinutes(SvgCore.getConfig().IDLE_TIMEOUT.get()));
         SvgCore.getLogger().info("[Websocket] WebSocket connected: " + session.getRemoteAddress());
         SvgCore.getLogger().debug("WebSocket: Session opened remote=" + session.getRemoteAddress());
+        if (ticket != null) {
+            SessionJoin.start(this, ticket);
+        }
     }
 
     /**

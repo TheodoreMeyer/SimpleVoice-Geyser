@@ -1,5 +1,6 @@
 package io.github.theodoremeyer.simplevoicegeyser.velocity.proxy;
 
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.ProxyAuthToken;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.VelocityPlugin;
 import org.eclipse.jetty.websocket.api.Session;
 import org.json.JSONObject;
@@ -22,7 +23,7 @@ public final class PlayerState {
     private final String username;
     private final BackendRelay relay;
 
-    private JSONObject joinRequest;
+    private ProxyAuthToken.Claims login;
     private JSONObject capabilitiesRequest;
     private String backendUrl;
     private volatile ProxyGroupIntent groupIntent;
@@ -49,16 +50,16 @@ public final class PlayerState {
         return relay;
     }
 
-    public JSONObject joinRequest() {
-        return joinRequest;
+    public ProxyAuthToken.Claims login() {
+        return login;
     }
 
     public boolean isOn(String url) {
         return url != null && url.equals(backendUrl);
     }
 
-    public void setJoinRequest(JSONObject request) {
-        this.joinRequest = request;
+    public void setLogin(ProxyAuthToken.Claims login) {
+        this.login = login;
     }
 
     public void setCapabilitiesRequest(JSONObject request) {
@@ -82,14 +83,14 @@ public final class PlayerState {
     public void connect(String clientName, String backendUrl) {
         this.backendUrl = backendUrl;
         clearGroupRestore();
-        relay.connect(backendUrl, buildJoinPayload(clientName).toString());
+        relay.connect(backendUrl, buildTicket(clientName));
     }
 
-    /** Move the authenticated session to another backend and resend its handshake. */
+    /** Move the authenticated session to another backend with a fresh ticket and resend its capabilities. */
     public void changeBackend(String clientName, String backendUrl) {
-        if (joinRequest != null && !isOn(backendUrl)) {
+        if (login != null && !isOn(backendUrl)) {
             beginGroupRestore();
-            relay.updateJoinPayload(buildJoinPayload(clientName).toString());
+            relay.updateTicket(buildTicket(clientName));
             if (capabilitiesRequest != null) {
                 relay.updateCapabilitiesPayload(capabilitiesRequest.toString());
             }
@@ -103,11 +104,9 @@ public final class PlayerState {
         relay.close(code, reason);
     }
 
-    private JSONObject buildJoinPayload(String clientName) {
-        JSONObject join = new JSONObject(joinRequest.toString());
-        join.put("password", "");
-        join.put("proxyToken", plugin.createProxyToken(uuid, username, clientName));
-        return join;
+    private String buildTicket(String clientName) {
+        return plugin.createProxyToken(uuid, username, clientName,
+                login.clientType(), login.clientVersion(), login.clientBuild());
     }
 
     private void beginGroupRestore() {

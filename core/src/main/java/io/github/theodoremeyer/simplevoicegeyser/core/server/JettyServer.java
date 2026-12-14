@@ -1,6 +1,9 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.server;
 
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.LoginSubprotocol;
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
+import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.auth.ConnectionAuthenticator;
+import io.github.theodoremeyer.simplevoicegeyser.core.server.servlets.AuthServlet;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.servlets.JettyWebSocket;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.servlets.ResourceServlet;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.servlets.WebConfigServlet;
@@ -8,8 +11,11 @@ import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.servlet.ServletContextHandler;
 import org.eclipse.jetty.servlet.ServletHolder;
+import org.eclipse.jetty.websocket.server.JettyServerUpgradeRequest;
+import org.eclipse.jetty.websocket.server.JettyServerUpgradeResponse;
 import org.eclipse.jetty.websocket.server.config.JettyWebSocketServletContainerInitializer;
 
+import java.io.IOException;
 import java.time.Duration;
 
 /**
@@ -72,14 +78,31 @@ public final class JettyServer {
 
         // Public web branding / default language (must be before catch-all /*)
         context.addServlet(new ServletHolder(new WebConfigServlet()), "/svg-web-config.json");
+        context.addServlet(new ServletHolder(new AuthServlet()), "/auth");
 
         // Register WebSocket at /ws
         JettyWebSocketServletContainerInitializer.configure(context, (servletContext, wsContainer) -> {
-            wsContainer.addMapping("/ws", (req, resp) -> new JettyWebSocket());
+            wsContainer.addMapping("/ws", JettyServer::upgrade);
             wsContainer.setIdleTimeout(idleTimeout);
         });
 
         server.start();
+    }
+
+    public static JettyWebSocket upgrade(JettyServerUpgradeRequest req, JettyServerUpgradeResponse resp) {
+        ConnectionAuthenticator.Redeemed ticket = JettyWebSocket.AUTHENTICATOR.redeemTicket(
+                LoginSubprotocol.ticketFrom(req.getSubProtocols()));
+        if (ticket == null) {
+            try {
+                resp.sendForbidden("Login ticket missing, invalid or expired.");
+            } catch (IOException ignored) {
+                // client already gone
+            }
+            return null;
+        }
+        // Echo only the fixed label so the ticket never appears in the response.
+        resp.setAcceptedSubProtocol(LoginSubprotocol.LABEL);
+        return new JettyWebSocket(ticket);
     }
 
     /**

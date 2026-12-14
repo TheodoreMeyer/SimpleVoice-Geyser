@@ -19,7 +19,7 @@ All commands use the base command: `/svg`
 
 ## /svg pswd
 
-Sets your personal voice chat password.
+Sets your personal voice chat password. Only available when `auth-type` is `password` or `both`.
 
 ### Usage
 
@@ -39,6 +39,27 @@ Sets your personal voice chat password.
 - Passwords typed in a command can show up in the console and logs. Bedrock players can run `/svg pswd` or `/svg` without a password to use a form instead.
 - On a Velocity network the password is stored on the proxy and works for every backend.
 - On Velocity, Paper, Purpur and Spigot servers, the password may contain spaces. Fabric does not allow spaces in passwords.
+
+---
+
+## /svg token
+
+Gets a one-time code for the voice web page. Only available when `auth-type` is `token` or `both`; otherwise the command does not exist.
+
+### Usage
+
+```
+/svg token new
+/svg token list
+/svg token revoke <number|all>
+```
+
+### Details
+
+* `/svg token new` prints an eight-character code that is valid for 5 minutes and works once. Enter the code on the web page; no username is needed in `token` mode. A new code replaces your previous one. The browser then stays signed in for the number of days set by `token-lifetime-days` (default 7), so the next visit needs no code.
+* `/svg token` alone lists the options. `/svg token list` shows the browsers that are signed in, with the dates they were created, last used and expire.
+* `/svg token revoke <number>` signs one of them out. `/svg token revoke all` signs out every browser.
+* On a Velocity network the code and the saved logins are held by the proxy, like passwords.
 
 ---
 

@@ -80,6 +80,15 @@ public class SvgCommand implements CommandExecutor, TabCompleter {
                 }
             }
 
+            case "token" -> {
+                if (args.length >= 2) {
+                    out.put("action", args[1]);
+                }
+                if (args.length >= 3) {
+                    out.put("target", args[2]);
+                }
+            }
+
             case "jgroup" -> {
                 if (args.length >= 2) {
                     out.put("name", args[1]);
@@ -106,7 +115,10 @@ public class SvgCommand implements CommandExecutor, TabCompleter {
      * @return if the command may run, false after warning the player to confirm
      */
     private boolean mayRunPasswordCommand(CommandArgs args) {
-        if (!args.sub().equalsIgnoreCase("pswd") || !(args.getSender() instanceof SvgPlayer p)) return true;
+        if (!args.sub().equalsIgnoreCase("pswd") || !(args.getSender() instanceof SvgPlayer p)
+                || !SvgCore.getCommand().isEnabled("pswd")) {
+            return true;
+        }
 
         // No password typed: nothing to warn about. PswdCommand opens the Bedrock form or prints usage.
         if (args.get("password") == null) return true;
@@ -142,12 +154,20 @@ public class SvgCommand implements CommandExecutor, TabCompleter {
 
         return switch (sub) {
             case "cgroup" -> suggestCreateGroup(args);
+            case "token" -> args.length == 2 && SvgCore.getCommand().isEnabled("token")
+                    ? filter(args[1], List.of("new", "list", "revoke"))
+                    : Collections.emptyList();
             default -> Collections.emptyList();
         };
     }
 
     private List<String> suggestSubcommands(String input, CommandSender sender) {
-        List<String> suggestions = new ArrayList<>(filter(input, List.of("help", "lgroup", "pswd", "jgroup", "cgroup")));
+        List<String> suggestions = new ArrayList<>(filter(input, List.of("help", "lgroup", "jgroup", "cgroup")));
+        for (String sub : List.of("pswd", "token")) {
+            if (SvgCore.getCommand().isEnabled(sub)) {
+                suggestions.addAll(filter(input, List.of(sub)));
+            }
+        }
         if (sender.hasPermission("svg.admin")) {
             suggestions.addAll(filter(input, List.of("checkUpdate", "reload")));
         }

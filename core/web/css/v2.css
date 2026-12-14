@@ -1430,6 +1430,9 @@ body.pending-minecraft-join .statusLabel {
     gap: 6px;
     box-sizing: border-box;
 }
+.joinField[hidden] {
+    display: none;
+}
 .joinFormLabel {
     text-align: left;
     padding: 0 2px;

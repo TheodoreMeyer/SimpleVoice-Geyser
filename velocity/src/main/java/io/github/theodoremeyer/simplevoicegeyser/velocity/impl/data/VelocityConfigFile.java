@@ -342,7 +342,40 @@ public class VelocityConfigFile {
             save();
             return new MigrationReport("yaml", backupPath, 1, true);
         }
-        return new MigrationReport("yaml", "", 0, false);
+        if (!writable || looksCorruptedOrIncomplete(config)) {
+            return new MigrationReport("yaml", "", 0, false);
+        }
+
+        Map<String, Object> missing = new LinkedHashMap<>();
+        try {
+            collectMissingBundledKeys(loadBundledYamlMap(), "", missing);
+        } catch (IOException e) {
+            LOGGER.log(Level.WARNING, "Could not read bundled config defaults", e);
+        }
+        if (missing.isEmpty()) {
+            return new MigrationReport("yaml", "", 0, false);
+        }
+        String backupPath = backupCurrentConfig();
+        missing.forEach(this::set);
+        save();
+        LOGGER.info("Config updated: added " + missing.size() + " missing key(s). Backup: " + backupPath);
+        return new MigrationReport("yaml", backupPath, missing.size(), true);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void collectMissingBundledKeys(Map<String, Object> node, String prefix, Map<String, Object> out) {
+        for (Map.Entry<String, Object> entry : node.entrySet()) {
+            String path = prefix + entry.getKey();
+            // Bundled clients are examples; adding them would route players to servers that do not exist.
+            if (path.equals("clients") || path.equals("proxy.shared-secret")) {
+                continue;
+            }
+            if (entry.getValue() instanceof Map<?, ?> child) {
+                collectMissingBundledKeys((Map<String, Object>) child, path + ".", out);
+            } else if (!has(path)) {
+                out.put(path, entry.getValue());
+            }
+        }
     }
 
     private Object getRawValue(String path) {

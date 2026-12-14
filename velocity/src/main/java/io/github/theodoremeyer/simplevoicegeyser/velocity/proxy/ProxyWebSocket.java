@@ -2,8 +2,8 @@ package io.github.theodoremeyer.simplevoicegeyser.velocity.proxy;
 
 import com.velocitypowered.api.proxy.Player;
 import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.ProxyAuthToken;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.VelocityPlugin;
-import org.checkerframework.checker.nullness.qual.NonNull;
 import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketClose;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketConnect;
@@ -14,7 +14,6 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.time.Duration;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
@@ -25,9 +24,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Server-side handler for one browser WebSocket session.
  * <p>
- * Until a session is authenticated via a {@code join} message it only accepts
- * that handshake; afterwards all text and binary frames are relayed to the
- * player's current backend through a {@link BackendRelay}. When the player
+ * The login ticket was redeemed at the upgrade. Frames are relayed to the player's current backend
+ * through a {@link BackendRelay} once the player is on a backend; until then the session waits for
+ * the player to join Minecraft. When the player
  * switches servers, {@link #reconnectBackend(String, String)} moves the same browser
  * session onto the new backend.
  */
@@ -38,6 +37,7 @@ public final class ProxyWebSocket {
     private static final long PENDING_POLL_MS = 250L;
 
     private final VelocityPlugin plugin;
+    private final ProxyAuthToken.Claims claims;
 
     private Session session;
     private PlayerState playerState;
@@ -46,15 +46,16 @@ public final class ProxyWebSocket {
     private final AtomicBoolean pendingJoinActive = new AtomicBoolean(false);
     private ScheduledFuture<?> pendingPollTask;
     private ScheduledFuture<?> pendingTimeoutTask;
-    private JSONObject pendingJoinJson;
 
     /**
      * Create a handler for a new browser session.
      *
      * @param plugin the plugin instance used for config, auth, and session tracking
+     * @param claims the redeemed login ticket of this session
      */
-    public ProxyWebSocket(VelocityPlugin plugin) {
+    public ProxyWebSocket(VelocityPlugin plugin, ProxyAuthToken.Claims claims) {
         this.plugin = plugin;
+        this.claims = claims;
     }
 
     /**
@@ -67,12 +68,12 @@ public final class ProxyWebSocket {
         this.session = session;
         session.setIdleTimeout(Duration.ofMinutes(plugin.getProxyIdleTimeoutMinutes()));
         plugin.getLogger().info("[Proxy] WebSocket connected: " + session.getRemoteAddress());
+        join();
     }
 
     /**
-     * Handle a text frame from the browser. Before authentication only a
-     * {@code join} request is accepted; afterwards frames are relayed to the
-     * backend, with {@code capabilities} messages also cached for reconnects.
+     * Handle a text frame from the browser. Frames are ignored until the player is on a backend;
+     * afterwards they are relayed, with {@code capabilities} messages also cached for reconnects.
      *
      * @param message raw text frame received from the browser
      */
@@ -98,32 +99,7 @@ public final class ProxyWebSocket {
                     }
                 }
                 playerState.relay().forwardText(message);
-                return;
             }
-        }
-
-        message = message.trim();
-        if (!message.startsWith("{")) {
-            sendRaw(ConnectionStates.MessageType.ERROR, "Invalid input. Expected a JSON object.", false);
-            return;
-        }
-
-        try {
-            JSONObject json = new JSONObject(message);
-            String type = json.optString("type", "");
-
-            if (!"join".equals(type)) {
-                sendRaw(ConnectionStates.MessageType.ERROR, "Access Denied: Not authenticated.", false);
-                return;
-            }
-
-            join(json);
-        } catch (IllegalStateException e) {
-            plugin.getLogger().error("[Proxy] Failed to create backend authentication token", e);
-            sendRaw(ConnectionStates.MessageType.ERROR, "Proxy authentication is not configured.", false);
-        } catch (Exception e) {
-            plugin.getLogger().debug("[Proxy] Error reading client data", e);
-            sendRaw(ConnectionStates.MessageType.ERROR, "Malformed message.", false);
         }
     }
 
@@ -229,15 +205,14 @@ public final class ProxyWebSocket {
 
     /**
      * Move an authenticated browser session to a different backend, e.g. when
-     * the player switched Velocity servers. Rebuilds the join payload with a
-     * fresh proxy token for the new backend.
+     * the player switched Velocity servers. Mints a fresh ticket for the new backend.
      *
      * @param clientName configured client name of the new backend
      * @param backendUrl WebSocket URL of the new backend
      */
     public void reconnectBackend(String clientName, String backendUrl) {
         synchronized (lifecycleLock) {
-            if (playerState == null || playerState.joinRequest() == null) {
+            if (playerState == null || playerState.login() == null) {
                 return;
             }
 
@@ -259,53 +234,23 @@ public final class ProxyWebSocket {
         }
     }
 
-    private void join(@NonNull JSONObject json) {
-        if (playerState != null || pendingJoinActive.get()) {
-            sendRaw(ConnectionStates.MessageType.ERROR, "Already authenticated.", false);
-            return;
-        }
-
-        String username = json.optString("username", "").trim();
-        String password = json.optString("password", "");
-        if (username.isEmpty()) {
-            sendRaw(ConnectionStates.MessageType.ERROR, "Username required.", false);
-            return;
-        }
-
-        String authKey = username.toLowerCase(Locale.ROOT);
-        if (plugin.getAuthRateLimiter() != null && !plugin.getAuthRateLimiter().allow(authKey)) {
-            sendRaw(ConnectionStates.MessageType.ERROR, "Too many failed login attempts. Reset your password in-game with /svg pswd [password].", false);
-            return;
-        }
-
-        if (!plugin.getPasswordStore().validatePassword(username, password)) {
-            if (plugin.getAuthRateLimiter() != null) {
-                plugin.getAuthRateLimiter().recordFailure(authKey);
-            }
-            sendRaw(ConnectionStates.MessageType.ERROR, "Access Denied: Invalid username or password.", false);
-            return;
-        }
-
-        if (plugin.getAuthRateLimiter() != null) {
-            plugin.getAuthRateLimiter().reset(authKey);
-        }
-
-        UUID accountUuid = plugin.getPasswordStore().getUUID(username);
+    private void join() {
+        String username = claims.username();
+        UUID accountUuid = claims.uuid();
         Player player = findOnlinePlayer(username, accountUuid);
         // Must already be on a backend: getCurrentServer() is empty while the
         // player is still connecting to Velocity, which previously fell back to
         // clients.default and failed when default was disabled.
         if (player != null && player.getCurrentServer().isPresent()) {
-            completeAuthenticatedJoin(json, player);
+            completeAuthenticatedJoin(player);
             return;
         }
 
-        beginPendingJoin(json, username, accountUuid);
+        beginPendingJoin(username, accountUuid);
     }
 
-    private void beginPendingJoin(JSONObject json, String username, UUID accountUuid) {
+    private void beginPendingJoin(String username, UUID accountUuid) {
         int timeoutSeconds = plugin.getJoinTimeoutSeconds();
-        pendingJoinJson = new JSONObject(json.toString());
         pendingJoinActive.set(true);
         if (accountUuid != null) {
             plugin.registerPendingJoin(accountUuid, this);
@@ -379,12 +324,10 @@ public final class ProxyWebSocket {
         if (player != null) {
             plugin.unregisterPendingJoin(player.getUniqueId(), this);
         }
-        JSONObject json = pendingJoinJson;
-        pendingJoinJson = null;
-        if (json == null || session == null || !session.isOpen()) {
+        if (session == null || !session.isOpen()) {
             return;
         }
-        completeAuthenticatedJoin(json, player);
+        completeAuthenticatedJoin(player);
     }
 
     private void expirePendingJoin() {
@@ -392,19 +335,7 @@ public final class ProxyWebSocket {
             return;
         }
         cancelPendingJoinTasksOnly();
-        UUID pendingUuid = null;
-        try {
-            if (pendingJoinJson != null) {
-                String username = pendingJoinJson.optString("username", "");
-                pendingUuid = plugin.getPasswordStore().getUUID(username);
-            }
-        } catch (Exception ignored) {
-            // best-effort cleanup
-        }
-        if (pendingUuid != null) {
-            plugin.unregisterPendingJoin(pendingUuid, this);
-        }
-        pendingJoinJson = null;
+        plugin.unregisterPendingJoin(claims.uuid(), this);
         sendRaw(
                 ConnectionStates.MessageType.ERROR,
                 "You did not join the Minecraft server in time. Join the game, then try again.",
@@ -420,19 +351,10 @@ public final class ProxyWebSocket {
     }
 
     private void cancelPendingJoin() {
-        UUID pendingUuid = null;
-        try {
-            if (pendingJoinJson != null) {
-                pendingUuid = plugin.getPasswordStore().getUUID(pendingJoinJson.optString("username", ""));
-            }
-        } catch (Exception ignored) {
-            // best-effort
-        }
-        pendingJoinActive.set(false);
-        pendingJoinJson = null;
+        boolean wasPending = pendingJoinActive.getAndSet(false);
         cancelPendingJoinTasksOnly();
-        if (pendingUuid != null) {
-            plugin.unregisterPendingJoin(pendingUuid, this);
+        if (wasPending) {
+            plugin.unregisterPendingJoin(claims.uuid(), this);
         }
     }
 
@@ -447,7 +369,7 @@ public final class ProxyWebSocket {
         }
     }
 
-    private void completeAuthenticatedJoin(JSONObject json, Player player) {
+    private void completeAuthenticatedJoin(Player player) {
         Optional<String> serverName = player.getCurrentServer()
                 .map(connection -> connection.getServerInfo().getName())
                 .map(String::trim)
@@ -457,7 +379,7 @@ public final class ProxyWebSocket {
             // Never invent "default" (often disabled); keep waiting instead.
             sendPendingStatus("Waiting for you to finish joining a server...", plugin.getJoinTimeoutSeconds());
             if (!pendingJoinActive.get()) {
-                beginPendingJoin(json, player.getUsername(), player.getUniqueId());
+                beginPendingJoin(player.getUsername(), player.getUniqueId());
             }
             return;
         }
@@ -469,14 +391,12 @@ public final class ProxyWebSocket {
             return;
         }
 
-        JSONObject sanitizedJoin = new JSONObject(json.toString());
-        sanitizedJoin.remove("password");
         synchronized (lifecycleLock) {
             if (playerState != null) {
                 return;
             }
             PlayerState newState = new PlayerState(session, plugin, player.getUniqueId(), player.getUsername());
-            newState.setJoinRequest(sanitizedJoin);
+            newState.setLogin(claims);
             newState.connect(clientName, backendUrl);
             this.playerState = newState;
             plugin.registerSession(player.getUniqueId(), this);

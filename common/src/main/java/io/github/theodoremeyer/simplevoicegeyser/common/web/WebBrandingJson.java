@@ -1,5 +1,6 @@
 package io.github.theodoremeyer.simplevoicegeyser.common.web;
 
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.AuthMode;
 import org.json.JSONObject;
 
 /**
@@ -16,6 +17,7 @@ public final class WebBrandingJson {
      * @param joinTimeoutSeconds      Minecraft join wait timeout
      * @param defaultTheme            {@code light} or {@code dark}
      * @param floodgateUsernamePrefix Bedrock username prefix
+     * @param authType                {@code password}, {@code token} or {@code both}
      */
     public record Settings(
             String defaultLanguage,
@@ -23,7 +25,8 @@ public final class WebBrandingJson {
             String tagline,
             int joinTimeoutSeconds,
             String defaultTheme,
-            String floodgateUsernamePrefix
+            String floodgateUsernamePrefix,
+            String authType
     ) {}
 
     private WebBrandingJson() {}
@@ -77,6 +80,7 @@ public final class WebBrandingJson {
         json.put("joinTimeoutSeconds", joinTimeoutSeconds);
         json.put("defaultTheme", defaultTheme);
         json.put("floodgateUsernamePrefix", floodgate);
+        json.put("authType", AuthMode.of(settings.authType()).wire());
         return json;
     }
 }

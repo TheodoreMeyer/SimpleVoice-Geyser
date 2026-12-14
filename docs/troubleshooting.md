@@ -22,6 +22,7 @@ Find the message or symptom you see, then read the cause. Please look through th
 ## Messages when signing in
 
 - **"Access Denied: Invalid username or password."** The player has not set a password, or typed the name or password wrong. Bedrock players who join through Floodgate must include the prefix in their name (Floodgate's default is a dot), exactly as the server shows it.
+- **The password is accepted but the connection is refused at once (the browser console shows a failed WebSocket, close code 1006).** The sign-in ticket was not accepted. It works once and expires after 60 seconds, so reload the page and sign in again. If it keeps happening, a reverse proxy is removing the `Sec-WebSocket-Protocol` header. See [HTTPS and Reverse Proxies]({% project_link install/proxy %}).
 - **"Too many failed login attempts."** The player is locked out for a few minutes. See [Security]({% project_link install/security %}).
 - **"Timeout: You didn't join the server in time."** The player is not in the game. Join the Minecraft server first, then sign in. The wait window is `client.vctimeout` seconds (default 60).
 - **"Access Denied. You may have been banned from vc."** The player does not have the permission `svg.vc.join`. See [Commands]({% project_link commands %}).

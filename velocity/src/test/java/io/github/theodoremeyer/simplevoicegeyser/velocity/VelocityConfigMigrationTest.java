@@ -146,6 +146,45 @@ class VelocityConfigMigrationTest {
     }
 
     @Test
+    void addsMissingBundledKeysWithoutTouchingClientsOrExistingValues() throws Exception {
+        Files.writeString(directory.resolve("config.yml"), """
+                proxy:
+                  bind-address: 0.0.0.0
+                  port: 25607
+                  shared-secret: test-shared-secret-do-not-use-in-prod
+                  security:
+                    max-auth-failures: 9
+                clients:
+                  lobby:
+                    enabled: true
+                    url: ws://127.0.0.1:26525/ws
+                    verify-ssl: false
+                web:
+                  server-name: Borrelbuurt Proxy
+                """, StandardCharsets.UTF_8);
+
+        VelocityConfigFile config = new VelocityConfigFile(directory.toFile());
+        assertFalse(config.has("proxy.security.auth-type"));
+
+        VelocityConfigFile.MigrationReport report = config.migrateFromBundledDefaults("proxy");
+        config.save();
+
+        assertTrue(report.migrated());
+        assertTrue(report.addedKeys() > 0);
+        assertFalse(report.backupPath().isBlank());
+        assertEquals("password", config.getString("proxy.security.auth-type"));
+        assertEquals(7, config.getInt("proxy.security.token-lifetime-days", -1));
+        assertEquals(9, config.getInt("proxy.security.max-auth-failures", -1));
+        assertEquals("Borrelbuurt Proxy", config.getString("web.server-name"));
+        assertEquals("test-shared-secret-do-not-use-in-prod", config.getString("proxy.shared-secret"));
+        assertEquals("ws://127.0.0.1:26525/ws", config.getString("clients.lobby.url"));
+        assertFalse(config.has("clients.default.url"));
+        assertFalse(config.has("clients.lobby.port"));
+
+        assertFalse(config.migrateFromBundledDefaults("proxy").migrated());
+    }
+
+    @Test
     void detectsCorruptionHelpers() {
         JSONObject broken = new JSONObject()
                 .put("mapType", "class java.util.HashMap")

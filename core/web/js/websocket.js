@@ -6,6 +6,7 @@ import {
 } from "./audio/AudioByteDecompiler.js";
 import {applyUserGain, noteHeard, setRoster} from "./audio/receive-volumes.js";
 import {Logger} from "./utils/logger.js";
+import {SvgLang} from "./utils/lang.js";
 import {
     isBackendTransferStatus,
     isMicFrameFresh,
@@ -41,6 +42,7 @@ export class SvgWebSocket {
         this.ws = null;
         this.reconnectTimeout = null;
         this.lastCredentials = null;
+        this.connectAttempt = 0;
         this.micEncoder = null;
         this.micEncoderGeneration = 0;
         this.micPendingCaptureTimes = [];
@@ -53,6 +55,38 @@ export class SvgWebSocket {
         void warmupAudioDecompiler();
 
         this.audioController.onMicData((frame) => this.#sendMicFrame(frame));
+    }
+
+    static #SAVED_LOGIN_KEY = "svg.savedLogin";
+
+    static savedLogin() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(SvgWebSocket.#SAVED_LOGIN_KEY));
+            return saved?.token ? saved : null;
+        } catch {
+            return null;
+        }
+    }
+
+    static #forgetLogin() {
+        try {
+            localStorage.removeItem(SvgWebSocket.#SAVED_LOGIN_KEY);
+        } catch {
+            // storage unavailable
+        }
+    }
+
+    #loginSecret() {
+        const {password} = this.lastCredentials;
+        const {authType} = SvgLang.webBranding;
+        if (authType === "password") {
+            return {secret: {password}, usedSaved: false};
+        }
+        if (password) {
+            return {secret: authType === "both" ? {password, code: password} : {code: password}, usedSaved: false};
+        }
+        const saved = SvgWebSocket.savedLogin();
+        return saved ? {secret: {token: saved.token}, usedSaved: true} : {secret: {}, usedSaved: false};
     }
 
     connect(username, password, onStatusChange) {
@@ -103,9 +137,10 @@ export class SvgWebSocket {
         this.#removeTemporaryEventListeners();
     }
 
-    #createSocket() {
+    async #createSocket() {
         this.#resetMicNegotiation();
         this.hasJoined = false;
+        const attempt = ++this.connectAttempt;
         if (this.ws) {
             try {
                 // Keep handler refs so obsolete-socket probes in tests/runtime can still fire;
@@ -132,22 +167,17 @@ export class SvgWebSocket {
         const wsUrl = new URL("ws", pageUrl);
         wsUrl.protocol = protocol;
 
-        const socket = new WebSocket(wsUrl.href);
+        const ticket = await this.#login(new URL("auth", pageUrl).href);
+        if (attempt !== this.connectAttempt || ticket === null) return;
+
+        // The ticket rides in the subprotocol list because browsers cannot set headers on a WebSocket.
+        const socket = new WebSocket(wsUrl.href, ["svg", ticket]);
         this.ws = socket;
         this.ws.binaryType = "arraybuffer";
         this.fatalAuthError = false;
 
         this.ws.onopen = () => {
             if (this.ws !== socket) return;
-            this.ws.send(JSON.stringify({
-                type: "join",
-                ...this.lastCredentials,
-                clientType: {
-                    type: "Web",
-                    serverVersion: window.PROJECT_VERSION || "unknown",
-                    serverBuild: window.BUILD_ID || "unknown"
-                }
-            }));
             Logger.log("WebSocket open; joining...");
             this.reconnectAttempts = 0;
             // UI "connected" waits for STATUS "Connected as ..." (pending Minecraft join possible).
@@ -353,27 +383,96 @@ export class SvgWebSocket {
                 return;
             }
 
-            const shouldReconnect = !this.manualClose
-                && this.lastCredentials
-                && this.reOpen
-                && !this.fatalAuthError
-                && this.reconnectAttempts < SvgWebSocket.MAX_RECONNECT_ATTEMPTS;
-
-            if (shouldReconnect) {
-                this.reconnectAttempts++;
-                this.reconnectTimeout = setTimeout(() => {
-                    Logger.log(`Reconnecting... (${this.reconnectAttempts}/${SvgWebSocket.MAX_RECONNECT_ATTEMPTS})`);
-                    this.#createSocket();
-                }, 3000);
-            } else if (!this.manualClose && !this.hasJoined) {
-                Logger.log("Stopped reconnecting after repeated pre-join failures.");
-            }
+            this.#reconnectIfAllowed();
         };
 
         this.ws.onerror = () => {
             // Do not stop reconnection here — onclose decides reconnect policy.
             Logger.log("WebSocket error occurred.");
         };
+    }
+
+    #reconnectIfAllowed() {
+        const shouldReconnect = !this.manualClose
+            && this.lastCredentials
+            && this.reOpen
+            && !this.fatalAuthError
+            && this.reconnectAttempts < SvgWebSocket.MAX_RECONNECT_ATTEMPTS;
+
+        if (shouldReconnect) {
+            this.reconnectAttempts++;
+            this.reconnectTimeout = setTimeout(() => {
+                Logger.log(`Reconnecting... (${this.reconnectAttempts}/${SvgWebSocket.MAX_RECONNECT_ATTEMPTS})`);
+                this.#createSocket();
+            }, 3000);
+        } else if (!this.manualClose && !this.hasJoined) {
+            Logger.log("Stopped reconnecting after repeated pre-join failures.");
+        }
+    }
+
+    async #login(authUrl) {
+        let data = null;
+        const {secret, usedSaved} = this.#loginSecret();
+        try {
+            const res = await fetch(authUrl, {
+                method: "POST",
+                cache: "no-store",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({
+                    username: this.lastCredentials.username,
+                    ...secret,
+                    clientType: {
+                        type: "Web",
+                        serverVersion: window.PROJECT_VERSION || "unknown",
+                        serverBuild: window.BUILD_ID || "unknown"
+                    }
+                })
+            });
+            data = await res.json();
+        } catch {
+            Logger.log("Login request failed.");
+        }
+
+        if (data?.ok === true && typeof data.ticket === "string") {
+            if (!this.lastCredentials.username && typeof data.username === "string") {
+                this.lastCredentials.username = data.username;
+            }
+            if (typeof data.token === "string") {
+                // The code is spent; later reconnects use the saved token.
+                this.lastCredentials.password = "";
+                try {
+                    localStorage.setItem(SvgWebSocket.#SAVED_LOGIN_KEY, JSON.stringify({
+                        username: this.lastCredentials.username.trim(),
+                        token: data.token
+                    }));
+                } catch {
+                    Logger.log("Could not save the login in this browser.");
+                }
+            }
+            return data.ticket;
+        }
+
+        if (data?.ok === false) {
+            if (usedSaved) {
+                SvgWebSocket.#forgetLogin();
+            }
+            this.fatalAuthError = true;
+            this.stopReconnection();
+            this.#runEventListeners("statusChange", {
+                connected: false,
+                waitingForMinecraft: false,
+                reason: "auth_rejected"
+            });
+            this.#runEventListeners("message", {
+                type: "json",
+                fatalAuthError: true,
+                packetType: "error",
+                msg: String(data.message || "").toLowerCase()
+            });
+        } else {
+            this.#reconnectIfAllowed();
+        }
+        return null;
     }
 
     isConnected() {
@@ -407,6 +506,7 @@ export class SvgWebSocket {
     }
 
     disconnect() {
+        this.connectAttempt++;
         this.manualClose = true;
         this.lastCredentials = null;
         this.hasJoined = false;
