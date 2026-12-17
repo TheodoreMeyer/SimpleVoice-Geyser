@@ -14,4 +14,4 @@ pluginManagement {
 
 rootProject.name = "SimpleVoice-Geyser"
 
-include("core", "spigot", "fabric", "velocity")
+include("common", "core", "spigot", "fabric", "velocity")

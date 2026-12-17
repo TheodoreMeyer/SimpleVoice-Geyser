@@ -13,6 +13,8 @@ import java.util.UUID;
  */
 public final class PlayerVcPswd {
 
+    private static final String UNKNOWN_USER_HASH = BCrypt.hashpw("unknown", BCrypt.gensalt(12));
+
     private final PasswordFile store;
 
     /**
@@ -91,10 +93,12 @@ public final class PlayerVcPswd {
      */
     public boolean validatePassword(String username, String password) {
         UUID uuid = getUUID(username);
-        if (uuid == null) return false;
-
-        String stored = store.getPasswordHash(uuid);
-        if (stored == null) return false;
+        String stored = uuid == null ? null : store.getPasswordHash(uuid);
+        if (stored == null) {
+            // Same bcrypt cost as a real check so an unknown user is not timing-distinguishable.
+            BCrypt.checkpw(password, UNKNOWN_USER_HASH);
+            return false;
+        }
 
         try {
             return BCrypt.checkpw(password, stored);

@@ -1,14 +1,13 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.server.connection;
 
+import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.core.api.sender.SvgPlayer;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.compatibility.ClientIdentity;
-import io.github.theodoremeyer.simplevoicegeyser.core.server.servlets.JettyWebSocket;
 import org.eclipse.jetty.websocket.api.RemoteEndpoint;
 import org.eclipse.jetty.websocket.api.Session;
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -34,17 +33,13 @@ class ConnectionStatesTest {
     }
 
     @Test
-    void rawMessagesSerializeTypeAsLowercaseJsonString() throws Exception {
-        CapturingSession session = new CapturingSession();
-        JettyWebSocket socket = new JettyWebSocket();
-        Field field = JettyWebSocket.class.getDeclaredField("session");
-        field.setAccessible(true);
-        field.set(socket, session.proxy());
-
-        socket.sendRaw(ConnectionStates.MessageType.ERROR, "Invalid input.", false);
-
-        JSONObject json = new JSONObject(session.lastMessage());
-        assertEquals("error", json.getString("type"));
+    void messageTypeWireStringsStayLowercase() {
+        // Do not instantiate JettyWebSocket here: its static AUTHENTICATOR needs SvgCore.
+        // Enum wire values are also covered by common ConnectionStatesWireTest.
+        assertEquals("error", ConnectionStates.MessageType.ERROR.getJsonString());
+        assertEquals("status", ConnectionStates.MessageType.STATUS.getJsonString());
+        assertEquals("chat", ConnectionStates.MessageType.CHAT.getJsonString());
+        assertEquals("generic", ConnectionStates.MessageType.GENERIC.getJsonString());
     }
 
     private static final class CapturingSession {

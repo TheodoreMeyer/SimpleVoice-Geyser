@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Persistent store of BCrypt-hashed web client passwords, keyed by player UUID
@@ -17,35 +18,76 @@ import java.util.UUID;
  */
 public final class ProxyPasswordStore {
 
+    private static final String UNKNOWN_USER_HASH = BCrypt.hashpw("unknown", BCrypt.gensalt(12));
+
     private final File file;
     private final Logger logger;
+    private final Supplier<String> floodgatePrefix;
     private JSONObject data;
     private boolean writable;
 
     /**
      * Create the store and load (or initialize) {@code accounts.json}.
      *
-     * @param dataFolder plugin data directory containing the accounts file
-     * @param logger     logger used for load/save diagnostics
+     * @param dataFolder      plugin data directory containing the accounts file
+     * @param logger          logger used for load/save diagnostics
+     * @param floodgatePrefix supplier of the active Floodgate username prefix
+     *                        (from config / Floodgate API); may return empty
      */
-    public ProxyPasswordStore(File dataFolder, Logger logger) {
+    public ProxyPasswordStore(File dataFolder, Logger logger, Supplier<String> floodgatePrefix) {
         this.file = new File(dataFolder, "accounts.json");
         this.logger = logger;
+        this.floodgatePrefix = floodgatePrefix != null ? floodgatePrefix : () -> ".";
         this.data = load();
     }
 
     /**
      * Look up the UUID an account was registered under, matching usernames
-     * case-insensitively.
+     * case-insensitively. Exact match wins; only then strip the configured
+     * Floodgate prefix on either side (no hardcoded {@code .}/{@code *} equate).
      *
      * @param username account username to search for
      * @return the stored UUID, or {@code null} if no matching account exists
      */
     public synchronized UUID getUUID(String username) {
         String normalized = normalize(username);
+        if (normalized.isEmpty()) {
+            return null;
+        }
+
+        UUID exact = findByUsernameMatch(normalized, false);
+        if (exact != null) {
+            return exact;
+        }
+
+        String prefix = resolvePrefix();
+        if (prefix.isEmpty()) {
+            return null;
+        }
+        return findByUsernameMatch(normalized, true);
+    }
+
+    private UUID findByUsernameMatch(String normalizedQuery, boolean allowPrefixStrip) {
+        String prefix = allowPrefixStrip ? resolvePrefix() : "";
+        String queryCore = allowPrefixStrip ? stripConfiguredPrefix(normalizedQuery, prefix) : normalizedQuery;
+
         for (String key : data.keySet()) {
             JSONObject entry = data.optJSONObject(key);
-            if (entry != null && normalized.equals(normalize(entry.optString("username", "")))) {
+            if (entry == null) {
+                continue;
+            }
+            String stored = normalize(entry.optString("username", ""));
+            if (stored.isEmpty()) {
+                continue;
+            }
+            boolean match;
+            if (!allowPrefixStrip) {
+                match = normalizedQuery.equals(stored);
+            } else {
+                String storedCore = stripConfiguredPrefix(stored, prefix);
+                match = queryCore.equals(storedCore);
+            }
+            if (match) {
                 try {
                     return UUID.fromString(key);
                 } catch (IllegalArgumentException ignored) {
@@ -54,6 +96,24 @@ public final class ProxyPasswordStore {
             }
         }
         return null;
+    }
+
+    private String resolvePrefix() {
+        String prefix = floodgatePrefix.get();
+        if (prefix == null) {
+            return "";
+        }
+        return prefix.toLowerCase(Locale.ROOT);
+    }
+
+    private static String stripConfiguredPrefix(String usernameLower, String prefixLower) {
+        if (prefixLower == null || prefixLower.isEmpty()) {
+            return usernameLower;
+        }
+        if (usernameLower.startsWith(prefixLower) && usernameLower.length() > prefixLower.length()) {
+            return usernameLower.substring(prefixLower.length());
+        }
+        return usernameLower;
     }
 
     /**
@@ -92,20 +152,14 @@ public final class ProxyPasswordStore {
      */
     public synchronized boolean validatePassword(String username, String password, UUID expectedUuid) {
         UUID uuid = getUUID(username);
-        if (expectedUuid == null || !expectedUuid.equals(uuid)) {
-            return false;
-        }
-        if (uuid == null) {
-            return false;
-        }
-
-        JSONObject entry = data.optJSONObject(uuid.toString());
-        if (entry == null) {
-            return false;
-        }
-
-        String hash = entry.optString("passwordHash", null);
+        JSONObject entry = uuid == null ? null : data.optJSONObject(uuid.toString());
+        String hash = entry == null ? null : entry.optString("passwordHash", null);
         if (hash == null || hash.isBlank()) {
+            // Same bcrypt cost as a real check so an unknown user is not timing-distinguishable.
+            BCrypt.checkpw(password, UNKNOWN_USER_HASH);
+            return false;
+        }
+        if (expectedUuid == null || !expectedUuid.equals(uuid)) {
             return false;
         }
 

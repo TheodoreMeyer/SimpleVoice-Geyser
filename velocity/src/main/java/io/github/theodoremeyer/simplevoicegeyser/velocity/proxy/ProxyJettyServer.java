@@ -1,13 +1,18 @@
 package io.github.theodoremeyer.simplevoicegeyser.velocity.proxy;
 
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.LoginSubprotocol;
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.ProxyAuthToken;
 import io.github.theodoremeyer.simplevoicegeyser.velocity.VelocityPlugin;
 import org.eclipse.jetty.server.*;
 import org.eclipse.jetty.servlet.ServletContextHandler;
 import org.eclipse.jetty.servlet.ServletHolder;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
+import org.eclipse.jetty.websocket.server.JettyServerUpgradeRequest;
+import org.eclipse.jetty.websocket.server.JettyServerUpgradeResponse;
 import org.eclipse.jetty.websocket.server.config.JettyWebSocketServletContainerInitializer;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
 import java.security.KeyStore;
@@ -101,15 +106,39 @@ public final class ProxyJettyServer {
         context.setContextPath("/");
         server.setHandler(context);
 
-        context.addServlet(new ServletHolder(new ResourceServlet()), "/*");
+        ProxyWebFileManager webFiles = plugin.getWebFileManager();
+        if (webFiles != null) {
+            webFiles.extractAssets();
+        }
+
         context.addServlet(new ServletHolder(new PlayerStateServlet(plugin)), "/api/player-state");
+        context.addServlet(new ServletHolder(new ProxyWebConfigServlet(plugin)), "/svg-web-config.json");
+        context.addServlet(new ServletHolder(new ProxyAuthServlet(plugin)), "/auth");
+        context.addServlet(new ServletHolder(new ResourceServlet(webFiles)), "/*");
 
         JettyWebSocketServletContainerInitializer.configure(context, (servletContext, wsContainer) -> {
-            wsContainer.addMapping("/ws", (req, resp) -> new ProxyWebSocket(plugin));
+            wsContainer.addMapping("/ws", (req, resp) -> upgrade(plugin, req, resp));
             wsContainer.setIdleTimeout(idleTimeout);
         });
 
         server.start();
+    }
+
+    public static ProxyWebSocket upgrade(VelocityPlugin plugin, JettyServerUpgradeRequest req,
+                                         JettyServerUpgradeResponse resp) {
+        ProxyAuthToken.Claims claims = plugin.redeemBrowserTicket(
+                LoginSubprotocol.ticketFrom(req.getSubProtocols()));
+        if (claims == null) {
+            try {
+                resp.sendForbidden("Login ticket missing, invalid or expired.");
+            } catch (IOException ignored) {
+                // client already gone
+            }
+            return null;
+        }
+        // Echo only the fixed label so the ticket never appears in the response.
+        resp.setAcceptedSubProtocol(LoginSubprotocol.LABEL);
+        return new ProxyWebSocket(plugin, claims);
     }
 
     /**
@@ -119,5 +148,31 @@ public final class ProxyJettyServer {
      */
     public void stop() throws Exception {
         server.stop();
+    }
+
+    /**
+     * @return {@code true} when Jetty has started and is accepting connections
+     */
+    public boolean isRunning() {
+        return server.isRunning() && server.isStarted();
+    }
+
+    /**
+     * @return host:port of the first connector, or {@code unknown} if none
+     */
+    public String listenAddress() {
+        Connector[] connectors = server.getConnectors();
+        if (connectors == null || connectors.length == 0) {
+            return "unknown";
+        }
+        Connector connector = connectors[0];
+        if (connector instanceof ServerConnector serverConnector) {
+            String host = serverConnector.getHost();
+            if (host == null || host.isBlank()) {
+                host = "0.0.0.0";
+            }
+            return host + ":" + serverConnector.getLocalPort();
+        }
+        return connector.getName() != null ? connector.getName() : "unknown";
     }
 }

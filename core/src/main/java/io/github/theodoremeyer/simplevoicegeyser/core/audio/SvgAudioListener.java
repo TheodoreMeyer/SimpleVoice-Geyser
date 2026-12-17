@@ -5,7 +5,6 @@ import de.maxhenkel.voicechat.api.Position;
 import de.maxhenkel.voicechat.api.VoicechatConnection;
 import de.maxhenkel.voicechat.api.VoicechatServerApi;
 import de.maxhenkel.voicechat.api.audiolistener.PlayerAudioListener;
-import de.maxhenkel.voicechat.api.opus.OpusDecoder;
 import de.maxhenkel.voicechat.api.packets.EntitySoundPacket;
 import de.maxhenkel.voicechat.api.packets.LocationalSoundPacket;
 import de.maxhenkel.voicechat.api.packets.SoundPacket;
@@ -26,17 +25,12 @@ public final class SvgAudioListener {
 
     private final UUID listenerId;
     private final VoicechatServerApi serverApi;
-    private final OpusDecoder decoder;
-    private final Object decoderLock = new Object();
     private final AtomicBoolean closing = new AtomicBoolean(false);
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private long packetReceivedCount = 0;
-    private long packetDecodeFailedCount = 0;
     private long packetSentCount = 0;
     private long packetSendFailedCount = 0;
     private long packetSentByteCount = 0;
-    private long packetSentStereoSampleCount = 0;
-    private long packetMalformedStereoFrameCount = 0;
     private long packetClosedDropCount = 0;
     private long attenuationAppliedCount = 0;
     private long attenuationBypassIneligibleGroupCount = 0;
@@ -45,12 +39,9 @@ public final class SvgAudioListener {
     private long pannedCount = 0;
     private long panBypassNoYawCount = 0;
     private long panBypassNoSourceCount = 0;
-    private long decodedSampleCount = 0;
-    private long packetSentLegacyCount = 0;
-    private long packetSentSvgV2Count = 0;
+    private long packetSentOpusCount = 0;
 
     private final Session session;
-    private final AudioSessionNegotiation negotiation;
     private final AudioByteCompiler audioByteCompiler;
     private PlayerAudioListener registeredListener;
 
@@ -59,15 +50,12 @@ public final class SvgAudioListener {
      * @param listenerId player ID
      * @param session session to send to
      * @param serverApi SVC api
-     * @param negotiation the negotiation
      */
-    public SvgAudioListener(UUID listenerId, Session session, VoicechatServerApi serverApi, AudioSessionNegotiation negotiation) {
+    public SvgAudioListener(UUID listenerId, Session session, VoicechatServerApi serverApi) {
         this.listenerId = listenerId;
         this.session = session;
         this.serverApi = serverApi;
-        this.negotiation = negotiation;
         this.audioByteCompiler = SvgCore.getAudioByteCompiler();
-        decoder = serverApi.createDecoder();
     }
 
     /**
@@ -109,60 +97,17 @@ public final class SvgAudioListener {
                     pannedCount++;
                 }
 
-                AudioTransportMode transportMode = negotiation == null
-                        ? AudioTransportMode.LEGACY
-                        : negotiation.getSelectedMode();
-
-                byte[] bytes;
-                if (transportMode == AudioTransportMode.SVG_V2) {
-                    byte flags = 0;
-                    if (context.staticPacket) {
-                        flags |= AudioByteCompiler.FLAG_STATIC_PACKET;
-                    }
-                    if (distanceGain < 0.999f) {
-                        flags |= AudioByteCompiler.FLAG_DISTANCE_ATTENUATED;
-                        attenuationAppliedCount++;
-                    }
-                    if (Math.abs(pan) > 0.001f) {
-                        flags |= AudioByteCompiler.FLAG_HAS_PAN;
-                    }
-                    bytes = audioByteCompiler.compileSvgV2Opus(
-                            readSequenceNumber(soundPacket),
-                            pan,
-                            distanceGain,
-                            flags,
-                            opusData
-                    );
-                    packetSentSvgV2Count++;
-                } else {
-                    // TODO 0.1.3: Remove this PCM websocket path with the legacy transport.
-                    short[] pcm;
-                    synchronized (decoderLock) {
-                        if (closed.get() || closing.get()) {
-                            packetClosedDropCount++;
-                            return;
-                        }
-                        pcm = decoder.decode(opusData);
-                    }
-                    if (pcm == null || pcm.length == 0) {
-                        packetDecodeFailedCount++;
-                        SvgCore.getLogger().debug("AudioListener: Decoded empty PCM packet for " + listenerId);
-                        return;
-                    }
-                    decodedSampleCount += pcm.length;
-
-                    if (distanceGain < 0.999f) {
-                        applyGain(pcm, distanceGain);
-                        attenuationAppliedCount++;
-                    }
-                    short[] stereoPcm = toStereoPcm(pcm, pan);
-                    bytes = audioByteCompiler.compileLegacyStereoPcm(stereoPcm);
-                    packetSentStereoSampleCount += stereoPcm.length;
-                    packetSentLegacyCount++;
-                    if (bytes.length % 4 != 0) {
-                        packetMalformedStereoFrameCount++;
-                    }
+                byte flags = 0;
+                if (context.staticPacket) flags |= AudioByteCompiler.FLAG_STATIC_PACKET;
+                if (distanceGain < 0.999f) {
+                    flags |= AudioByteCompiler.FLAG_DISTANCE_ATTENUATED;
+                    attenuationAppliedCount++;
                 }
+                if (Math.abs(pan) > 0.001f) flags |= AudioByteCompiler.FLAG_HAS_PAN;
+                byte[] bytes = audioByteCompiler.compileOpusFrame(
+                        readSequenceNumber(soundPacket), pan, distanceGain, flags, opusData,
+                        soundPacket.getSender());
+                packetSentOpusCount++;
 
                 if (!session.isOpen()) {
                     packetClosedDropCount++;
@@ -188,11 +133,9 @@ public final class SvgAudioListener {
         SvgCore.getLogger().debug(
                 "AudioListener: stats uuid=" + listenerId
                         + " recv=" + packetReceivedCount
-                        + " decodeFail=" + packetDecodeFailedCount
                         + " sent=" + packetSentCount
                         + " sendFail=" + packetSendFailedCount
                         + " sentBytes=" + packetSentByteCount
-                        + " malformedStereo=" + packetMalformedStereoFrameCount
                         + " droppedClosed=" + packetClosedDropCount
                         + " attenuated=" + attenuationAppliedCount
                         + " bypassGroup=" + attenuationBypassIneligibleGroupCount
@@ -201,12 +144,8 @@ public final class SvgAudioListener {
                         + " panned=" + pannedCount
                         + " panBypassNoYaw=" + panBypassNoYawCount
                         + " panBypassNoSource=" + panBypassNoSourceCount
-                        + " sentLegacy=" + packetSentLegacyCount
-                        + " sentSvgV2=" + packetSentSvgV2Count
-                        + " fallbackCount=" + (negotiation == null ? 0 : negotiation.getFallbackCount())
                         + " avgWireBytes=" + (packetSentCount == 0 ? 0 : (packetSentByteCount / packetSentCount))
-                        + " avgStereoSamples=" + (packetSentCount == 0 ? 0 : (packetSentStereoSampleCount / packetSentCount))
-                        + " avgSamples=" + (packetSentCount == 0 ? 0 : (decodedSampleCount / packetSentCount))
+                        + " opus=" + packetSentOpusCount
         );
     }
 
@@ -466,6 +405,16 @@ public final class SvgAudioListener {
     }
 
     private Double resolveReceiverYaw(VoicechatConnection receiverConnection) {
+        // Prefer platform-cached yaw (refreshed on entity/region thread). Never call
+        // Bukkit Player#getLocation from the SVG-Audio executor — unsafe on Folia.
+        var svgPlayer = SvgCore.getPlayerManager().getPlayer(listenerId);
+        if (svgPlayer != null) {
+            Double cached = svgPlayer.getCachedLookYaw();
+            if (cached != null) {
+                return cached;
+            }
+        }
+
         if (receiverConnection == null || receiverConnection.getPlayer() == null) {
             return null;
         }
@@ -474,18 +423,7 @@ public final class SvgAudioListener {
             return null;
         }
 
-        try {
-            Method getLocation = platformPlayer.getClass().getMethod("getLocation");
-            Object location = getLocation.invoke(platformPlayer);
-            if (location != null) {
-                Double yaw = invokeNumericNoArgs(location, "getYaw");
-                if (yaw != null) {
-                    return yaw;
-                }
-            }
-        } catch (Exception ignored) {
-        }
-
+        // Fabric / non-Bukkit fallback only (no Bukkit Location reflection).
         Double yaw = invokeNumericNoArgs(platformPlayer, "getYRot");
         if (yaw != null) {
             return yaw;
@@ -505,50 +443,7 @@ public final class SvgAudioListener {
         return null;
     }
 
-    private short[] toStereoPcm(short[] monoPcm, float pan) {
-        if (monoPcm == null || monoPcm.length == 0) {
-            return new short[0];
-        }
-
-        float clampedPan = Math.max(-1.0f, Math.min(1.0f, pan));
-        double panTheta = (clampedPan + 1.0D) * (Math.PI / 4.0D);
-        float leftGain = (float) Math.cos(panTheta);
-        float rightGain = (float) Math.sin(panTheta);
-
-        short[] stereo = new short[monoPcm.length * 2];
-        int outIndex = 0;
-        for (short sample : monoPcm) {
-            int left = Math.round(sample * leftGain);
-            int right = Math.round(sample * rightGain);
-            if (left > Short.MAX_VALUE) left = Short.MAX_VALUE;
-            if (left < Short.MIN_VALUE) left = Short.MIN_VALUE;
-            if (right > Short.MAX_VALUE) right = Short.MAX_VALUE;
-            if (right < Short.MIN_VALUE) right = Short.MIN_VALUE;
-            stereo[outIndex++] = (short) left;
-            stereo[outIndex++] = (short) right;
-        }
-        return stereo;
-    }
-
     private record SpatialContext(Position sourcePosition, float maxDistance, String packetType, boolean staticPacket) {
-    }
-
-    private void applyGain(short[] pcm, float gain) {
-        if (gain >= 0.999f) {
-            return;
-        }
-        if (gain <= 0.0f) {
-            for (int i = 0; i < pcm.length; i++) {
-                pcm[i] = 0;
-            }
-            return;
-        }
-        for (int i = 0; i < pcm.length; i++) {
-            int sample = Math.round(pcm[i] * gain);
-            if (sample > Short.MAX_VALUE) sample = Short.MAX_VALUE;
-            if (sample < Short.MIN_VALUE) sample = Short.MIN_VALUE;
-            pcm[i] = (short) sample;
-        }
     }
 
     /**
@@ -580,16 +475,13 @@ public final class SvgAudioListener {
         }
         closing.set(true);
         try {
-            synchronized (decoderLock) {
-                decoder.resetState();
-                decoder.close();
-            }
             if (registeredListener != null) {
                 serverApi.unregisterAudioListener(registeredListener);
                 registeredListener = null;
             }
         } catch (Exception e) {
-            SvgCore.getLogger().debug("AudioListener: Failed closing decoder for " + listenerId, e);
+            SvgCore.getLogger().debug("AudioListener: Failed unregistering listener for " + listenerId, e);
         }
     }
+
 }

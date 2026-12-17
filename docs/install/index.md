@@ -24,6 +24,14 @@ Follow these steps on one server and your players can use voice chat from a brow
 * GeyserMC 2.10.1-SNAPSHOT or newer, for Bedrock players
 * Floodgate (optional, recommended)
 
+### Folia
+
+* Folia build matching your Minecraft version (**1.21.x through 26.3**)
+* Simple Voice Chat **2.6.24+**
+* Same plugin jar as Paper/Purpur/Spigot (`folia-supported: true`; EntityScheduler via reflection)
+
+Folia support ships in **0.2.0+**. See [Compatibility]({% project_link install/compatibility %}).
+
 ### Fabric
 
 * Minecraft 26.1 or newer, with a matching Fabric Loader
@@ -32,6 +40,14 @@ Follow these steps on one server and your players can use voice chat from a brow
 * GeyserMC 2.10.1-SNAPSHOT or newer, for Bedrock players
 * LuckPerms and Floodgate (optional)
 
+### Velocity
+
+* Velocity **4.x** and Java **25+**
+* The **Svg-Velocity** proxy plugin plus Simple Voice Geyser on every backend (same version)
+* Players open the voice page on the **proxy**, not on a backend
+
+See [Velocity Proxy Setup]({% project_link velocity %}) after you finish the backend steps below.
+
 The exact versions are in [Compatibility]({% project_link install/compatibility %}).
 
 ---
@@ -39,7 +55,7 @@ The exact versions are in [Compatibility]({% project_link install/compatibility 
 ## Step 1: Install
 
 1. Download the latest release from [Modrinth](https://modrinth.com/plugin/simplevoice-geyser) or [GitHub](https://github.com/TheodoreMeyer/SimpleVoice-Geyser/releases).
-2. Put the `.jar` in `plugins/` (Paper, Purpur, Spigot) or `mods/` (Fabric).
+2. Put the `.jar` in `plugins/` (Paper, Purpur, Spigot, Folia) or `mods/` (Fabric).
 3. Make sure Simple Voice Chat is installed. Add GeyserMC if you have Bedrock players.
 4. Start or restart the server.
 5. Check the console: no errors, and Simple Voice Chat loaded.
@@ -56,6 +72,8 @@ Players need to reach two things. Allow both in your firewall and port forwardin
 | Simple Voice Chat            | UDP      | `24454` (Simple Voice Chat's own) |
 
 The voice page port is not the Minecraft port. Simple Voice Chat sends the voice over UDP, so with only TCP open the page loads but nobody hears anything. If the Simple Voice Chat mod shows a crossed-out speaker, the UDP port is closed.
+
+On a Velocity network, open the **proxy** voice page port (`proxy.port`, default `8080`) instead of each backend's page port for players.
 
 ---
 
@@ -80,7 +98,8 @@ If something fails, see [Troubleshooting]({% project_link troubleshooting %}).
 
 ## After setup
 
-* Change a setting, such as who may join or the default group password: [Configuration]({% project_link install/config %}).
+* Change a setting, such as who may join, join timeout, theme, or the default group password: [Configuration]({% project_link install/config %}).
+* Customize or override the web UI files: [Web Override]({% project_link install/web-override %}).
 * Lock the setup down: [Security]({% project_link install/security %}).
 * Update to a newer version: [Upgrading]({% project_link install/upgrading %}).
 

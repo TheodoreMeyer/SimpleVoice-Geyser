@@ -3,7 +3,6 @@ package io.github.theodoremeyer.simplevoicegeyser.core.audio;
 import de.maxhenkel.voicechat.api.VoicechatConnection;
 import de.maxhenkel.voicechat.api.VoicechatServerApi;
 import de.maxhenkel.voicechat.api.audiosender.AudioSender;
-import de.maxhenkel.voicechat.api.opus.OpusEncoder;
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 
 import java.util.UUID;
@@ -31,11 +30,7 @@ public final class SvgAudioSender {
      */
     private final AudioSender delegate;
     /**
-     * Audio Encoder to encode the audio for svc
-     */
-    private final OpusEncoder encoder;
-    /**
-     * Single-threaded, bounded uplink queue. Both the PCM and raw-Opus paths run through it
+     * Single-threaded, bounded uplink queue. Raw Opus packets run through it
      * so packet order is preserved and the websocket IO thread never blocks on encoding/sending.
      */
     private final ThreadPoolExecutor audioExecutor = new ThreadPoolExecutor(
@@ -61,7 +56,6 @@ public final class SvgAudioSender {
     public SvgAudioSender(VoicechatServerApi serverApi, UUID playerUuid) {
         this.serverApi = serverApi;
         this.playerUuid = playerUuid;
-        this.encoder = serverApi.createEncoder();
 
         VoicechatConnection connection = serverApi.getConnectionOf(playerUuid);
 
@@ -78,22 +72,6 @@ public final class SvgAudioSender {
         } else {
             SvgCore.getLogger().info("Failed to register SvgAudioSender for UUID: " + playerUuid);
         }
-    }
-
-    /**
-     * Queues PCM16LE microphone audio to be Opus-encoded and sent to the player.
-     * Used for clients that cannot encode Opus themselves (see {@link MicAudioFormat#PCM16LE}).
-     * @param pcmData PCM16LE data to send
-     */
-    public void sendPcm16le(byte[] pcmData) {
-        if (pcmData == null || closed.get()) {
-            return;
-        }
-
-        SvgCore.getLogger().debug("AudioSender: received audio data from websocket!");
-
-        byte[] frame = pcmData.clone();
-        enqueue(() -> encodeAndSend(frame));
     }
 
     /**
@@ -125,33 +103,6 @@ public final class SvgAudioSender {
         }
     }
 
-    private void encodeAndSend(byte[] pcmData) {
-        if (closed.get()) {
-            return;
-        }
-        byte[] encoded;
-        try {
-            short[] pcmShorts = serverApi.getAudioConverter().bytesToShorts(pcmData);
-            if (pcmShorts.length != 960) {
-                SvgCore.getLogger().warning(
-                        "[AudioSender] Invalid frame size: " + pcmShorts.length + " (expected 960)"
-                );
-                return;
-            }
-
-            encoded = encoder.encode(pcmShorts);
-            if (encoded == null || encoded.length == 0) {
-                SvgCore.getLogger().warning("[AudioSender] Encoder returned empty data for: " + playerUuid);
-                return;
-            }
-        } catch (Exception e) {
-            SvgCore.getLogger().debug("AudioSender: Encoding failed for " + playerUuid, e);
-            return;
-        }
-
-        deliver(encoded);
-    }
-
     private void deliver(byte[] opusPacket) {
         if (closed.get()) {
             return;
@@ -167,8 +118,7 @@ public final class SvgAudioSender {
 
     /**
      * Closes the AudioSender, and ends decoder.
-     * Marks closed first, drains the uplink worker, then closes the Opus encoder
-     * so encode cannot race with encoder.close().
+     * Marks closed first and drains the uplink worker.
      */
     public void unregister() {
         if (!closed.compareAndSet(false, true)) {
@@ -186,14 +136,6 @@ public final class SvgAudioSender {
             Thread.currentThread().interrupt();
         }
 
-        try {
-            if (encoder != null) {
-                encoder.resetState();
-                encoder.close();
-            }
-        } catch (Exception e) {
-            SvgCore.getLogger().warning("[SvgAudioSender] Failed to close encoder for " + playerUuid + ": " + e.getMessage());
-        }
         delegate.reset();
         serverApi.unregisterAudioSender(delegate); //end sender
     }

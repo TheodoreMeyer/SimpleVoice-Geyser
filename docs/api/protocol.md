@@ -4,356 +4,378 @@ layout: projects
 project: simplevoicegeyser
 ---
 
-# Protocol Reference
+# WebSocket Packet Reference
 
-This page documents the websocket client/server packet flow, from 0.1.3 on. It covers the browser web UI and the native Android app (Svg-App) protocol used by Simple Voice Geyser, not the internal Simple Voice Chat protocol.
+Control messages are JSON text frames. The `type` field selects the packet. Audio uses binary frames;
+see [Audio Transport]({% project_link api/audio-transport %}).
 
-## Connection
+## Client → Server
 
-The browser connects to the websocket endpoint relative to the loaded web UI path:
+{% dropdownStart capabilities %} **Direction:** Client → Server  
+**Description:** Reports client build and required feature support after the WebSocket opens.
 
-```text
-ws://host[:port]/ws
-wss://host[:port]/ws
-```
-
-When the web UI is served from a subpath, the websocket URL is resolved relative to that subpath.
-
-Examples:
-
-| Web UI URL                   | Websocket URL                |
-|------------------------------|------------------------------|
-| `https://voice.example.com/` | `wss://voice.example.com/ws` |
-| `https://example.com/svg/`   | `wss://example.com/svg/ws`   |
-
-Use `wss://` for public deployments. Browsers may restrict microphone access on insecure contexts.
-
-## Message Types
-
-The protocol uses two websocket message classes:
-
-| Direction        | Message class | Purpose                                                   |
-|------------------|---------------|-----------------------------------------------------------|
-| Client to server | JSON text     | Join, capabilities, chat                                  |
-| Server to client | JSON text     | Status, errors, chat, capabilities acknowledgement        |
-| Client to server | Binary        | Microphone audio                                          |
-| Server to client | Binary        | Receive audio, either legacy PCM or `svg-v2` framed audio |
-
-## Join Form And Join Packets
-
-The browser web UI and Android app both collect:
-
-| Field      | Meaning                                                  |
-|------------|----------------------------------------------------------|
-| `username` | Bedrock username or server-recognized player name        |
-| `password` | Voice password configured through `/svg pswd [password]` |
-
-Compatibility validation runs before username/password authentication.
-
-### Web Join
-
-Browser assets are served by the plugin build, so web joins identify the built-in client and include the exact generated build id:
-
-```json
-{
-  "type": "join",
-  "username": "PlayerName",
-  "password": "password-value",
-  "clientType": {
-    "type": "Web",
-    "serverVersion": "<SvgCore.VERSION>",
-    "serverBuild": "<SvgCore.BUILD_ID>"
-  }
-}
-```
-
-For transition compatibility, legacy browser joins with top-level `build` are still accepted:
-
-```json
-{
-  "type": "join",
-  "username": "PlayerName",
-  "password": "password-value",
-  "build": "<SvgCore.BUILD_ID>"
-}
-```
-
-In both forms, the browser build value is validated exactly against `SvgCore.BUILD_ID`.
-
-### Svg-App Join
-
-Native Android app releases are independent from plugin commit hashes, so Svg-App joins target the project/server version instead of the browser build id:
-
-```json
-{
-  "type": "join",
-  "username": "PlayerName",
-  "password": "password-value",
-  "clientType": {
-    "type": "Svg-App",
-    "serverVersion": "<SvgCore.VERSION>"
-  }
-}
-```
-
-Client type fields:
-
-| Field                      | Meaning                                      | Validation                                          |
-|----------------------------|----------------------------------------------|-----------------------------------------------------|
-| `clientType.type`          | Client family identifier.                    | Required string. Supported values: `Web`, `Svg-App`. |
-| `clientType.serverVersion` | Project/server version targeted by client.  | Required string for structured client joins.        |
-| `clientType.serverBuild`   | Browser build id targeted by built-in Web.   | Required for `Web`; optional for `Svg-App`.          |
-
-`clientType` is independent from `svg-v2` audio framing. It describes the app/server websocket compatibility contract as a whole; `svg-v2` is only one negotiated server-to-client audio transport after authentication.
-
-### Client Type Filtering
-
-Server owners can optionally block or allow client types:
-
-```yaml
-client:
-  allowedTypes:
-    isBlackList: true
-    list: []
-```
-
-When `isBlackList` is `true`, listed client types are rejected. When `false`, only listed client types are accepted. The default blocks nothing.
-
-Validation order:
-
-| Condition                                            | Result                                                                 |
-|------------------------------------------------------|------------------------------------------------------------------------|
-| No `clientType` and no old `client` object            | Run legacy browser `build` validation.                                 |
-| Missing or outdated browser build                    | Server sends an error and closes with `4008` / `update_required`.      |
-| `clientType` is not an object                        | Server sends an error and closes with `4005` / `invalid_client_info`.  |
-| Missing or blank `clientType.type`                   | Server sends an error and closes with `4005` / `invalid_client_info`.  |
-| Unknown or config-blocked `clientType.type`          | Server sends an error and closes with `4005` / `unsupported_client_type`. |
-| `Web` has missing or outdated `serverBuild`          | Server sends an error and closes with `4008` / `update_required`.      |
-| `Svg-App` has missing or mismatched `serverVersion`  | Server sends an error and closes with `4008` / `app_protocol_unsupported`. |
-| Old Android `client.kind/version/protocol` metadata  | Server sends an error and closes with `4005` / `invalid_client_info`.  |
-| Invalid username/password                            | Server sends an error after compatibility succeeds.                    |
-| Player is not allowed to use the web voice bridge    | Server sends an error after compatibility succeeds.                    |
-| Successful authentication                            | Server creates the voice bridge connection and sends a status message. |
-
-The server stores validated client identity for diagnostics, but it must not log passwords or complete join packets.
-
-Successful join response:
-
-```json
-{
-  "type": "status",
-  "message": "Connected as PlayerName.",
-  "fatal": false
-}
-```
-
-After this status message, the current browser client sends its audio capability packet.
-
-## Capability Packet
-
-The capability packet lets the server choose `legacy` or `svg-v2` per websocket session.
-
-Client to server:
-
+**Structure**
 ```json
 {
   "type": "capabilities",
+  "serverVersion": "0.2.0",
+  "serverBuild": "build-id",
   "audio": {
-    "protocols": ["legacy", "svg-v2"],
+    "opusMic": true,
     "supportsOpusDecoder": true,
+    "supportsSenderUuid": true,
     "secureContext": true,
     "decoder": {
       "opusWasm": true,
       "webCodecs": false,
       "wasmError": null,
-      "webCodecsError": "disabled_by_policy_wasm_only"
+      "webCodecsError": null
     }
   }
 }
 ```
 
-Notes:
+**Fields**
 
-| Field                       | Meaning                                                                               |
-|-----------------------------|---------------------------------------------------------------------------------------|
-| `audio.protocols`           | Supported receive-audio transports. Unsupported/degraded browsers send only `legacy`. |
-| `audio.supportsOpusDecoder` | Whether the client can decode Opus for `svg-v2` receive audio.                        |
-| `audio.secureContext`       | Browser secure-context state.                                                         |
-| `audio.decoder.opusWasm`    | Whether the browser WASM Opus decoder is ready.                                       |
-| `audio.decoder.webCodecs`   | Reserved for future app/non-browser clients. The current browser path is WASM-only.   |
+| Field                          | Type           | Required | Meaning                                                                      |
+|--------------------------------|----------------|----------|------------------------------------------------------------------------------|
+| `type`                         | string         | Yes      | `capabilities`.                                                              |
+| `serverVersion`                | string         | Yes      | Client-targeted release version.                                             |
+| `serverBuild`                  | string         | Yes      | Client build identifier.                                                     |
+| `audio`                        | object         | Yes      | Feature report.                                                              |
+| `audio.opusMic`                | boolean        | No*      | Opus microphone encoding support.                                            |
+| `audio.supportsOpusDecoder`    | boolean        | No*      | Opus decode support.                                                         |
+| `audio.supportsSenderUuid`     | boolean        | No*      | Sender UUID frame support.                                                   |
+| `audio.secureContext`          | boolean        | No       | Secure-context state; informational.                                         |
+| `audio.decoder`                | object         | No       | Decoder detail; `opusWasm`, `webCodecs` booleans can satisfy decode support. |
+| `audio.decoder.opusWasm`       | boolean        | No       | Opus WASM decoder support.                                                   |
+| `audio.decoder.webCodecs`      | boolean        | No       | WebCodecs decoder support.                                                   |
+| `audio.decoder.wasmError`      | string or null | No       | WASM probe failure reason, or null when no failure was reported.             |
+| `audio.decoder.webCodecsError` | string or null | No       | WebCodecs probe failure reason, or null when no failure was reported.        |
 
-Server acknowledgement:
+*The audio object is required; at least one supported decoder indicator and the microphone and sender UUID flags must be
+true. Build/version must match the join identity. Valid reports receive `capabilities_ack`; duplicates or invalid
+reports receive `error` (some invalid reports close the session). Secure context is not enforced. See audio details
+in [Audio Transport]({% project_link api/audio-transport %}).
+{% dropdownEnd %}
 
-```json
-{
-  "type": "capabilities_ack",
-  "selectedMode": "svg-v2",
-  "fallbackCount": 0
-}
-```
+{% dropdownStart chat %} **Direction:** Client → Server  
+**Description:** Sends a chat line to Minecraft and other connected web clients.
 
-`selectedMode` is either `legacy` or `svg-v2`.
-
-If `server.audio.transport-mode` is `auto`, the server selects `svg-v2` only when the client reports compatible protocol and decoder support. Otherwise, it uses `legacy` when `server.audio.allow-legacy-fallback` is enabled.
-
-## Chat Packet
-
-Client to server:
-
-```json
-{
-  "type": "chat",
-  "message": "Hello from web chat"
-}
-```
-
-Server behavior:
-
-| Condition                                    | Result                                                                       |
-|----------------------------------------------|------------------------------------------------------------------------------|
-| Client is not authenticated                  | Server sends an error.                                                       |
-| Message contains unsupported characters only | Server sends an error.                                                       |
-| Message is valid                             | Server forwards sanitized chat and echoes a chat response to the web client. |
-
-Server chat response:
-
+**Structure**
 ```json
 {
   "type": "chat",
-  "message": "You: Hello from web chat",
-  "fatal": false
+  "message": "Hello everyone"
 }
 ```
 
-## Server Status And Error Packets
+**Fields**
 
-Server text packets use this shape:
+| Field     | Type   | Required | Meaning                                                    |
+|-----------|--------|----------|------------------------------------------------------------|
+| `type`    | string | Yes      | `chat`.                                                    |
+| `message` | string | Yes      | Text to sanitize and forward; omitted values become empty. |
 
+**Behavior:** Requires `client.web-chat-enabled` and an authenticated session. Empty/unsupported sanitized content
+returns an error. In-game clients send into Minecraft with the `[Web Chat]: ` prefix; clients not yet in-game receive a
+status and the message is broadcast. Chat failures return a nonfatal error.
+{% dropdownEnd %}
+
+{% dropdownStart join_group %} **Direction:** Client → Server  
+**Description:** Joins an existing voice group.
+
+**Structure**
+```json
+{
+  "type": "join_group",
+  "name": "Party",
+  "password": "optional group password"
+}
+```
+
+**Fields**
+
+| Field      | Type   | Required | Meaning                                                               |
+|------------|--------|----------|-----------------------------------------------------------------------|
+| `type`     | string | Yes      | `join_group`.                                                         |
+| `name`     | string | Yes      | Group name, trimmed and nonempty.                                     |
+| `password` | string | No       | Group password; empty is treated as absent. Never returned by server. |
+
+**Behavior:** Requires authenticated in-game player and `svg.vc.group.join` (or broader `svg.vc.group` as enforced by
+group manager). Failed attempts return an error and refresh `groups`; repeated password failures are rate limited.
+{% dropdownEnd %}
+
+{% dropdownStart leave_group %} **Direction:** Client → Server  
+**Description:** Leaves the current voice group.
+
+**Structure**
+
+```json
+{
+  "type": "leave_group"
+}
+```
+
+**Fields**
+
+| Field  | Type   | Required | Meaning        |
+|--------|--------|----------|----------------|
+| `type` | string | Yes      | `leave_group`. |
+
+**Behavior:** Requires authenticated in-game player and `svg.vc.group.join` or `svg.vc.group`. Successful changes send
+status and an updated `groups` packet.
+{% dropdownEnd %}
+
+{% dropdownStart create_group %} **Direction:** Client → Server  
+**Description:** Creates and joins a voice group.
+
+**Structure**
+
+```json
+{
+  "type": "create_group",
+  "name": "Party",
+  "password": "optional",
+  "groupType": "isolated"
+}
+```
+
+**Fields**
+
+| Field       | Type   | Required | Meaning                                                  |
+|-------------|--------|----------|----------------------------------------------------------|
+| `type`      | string | Yes      | `create_group`.                                          |
+| `name`      | string | Yes      | Trimmed name, maximum 32 characters.                     |
+| `password`  | string | No       | Optional group password; empty means none.               |
+| `groupType` | string | No       | `isolated`, `normal`, or `open`; defaults to `isolated`. |
+
+**Behavior:** Requires authenticated in-game player and `svg.vc.group.create`. Creation failure returns an error and
+refreshed group list; success sends status and `groups`.
+{% dropdownEnd %}
+
+## Server → Client
+
+{% dropdownStart status %} **Direction:** Server → Client  
+**Description:** Nonfatal connection or operation status.
+
+**Structure**
 ```json
 {
   "type": "status",
-  "message": "Human-readable message",
+  "message": "Connected as Alex.",
+  "fatal": false,
+  "uuid": "00000000-0000-0000-0000-000000000001",
+  "username": "Alex"
+}
+```
+
+**Fields:**
+
+| Field                 | Type    | Required | Meaning                                                                |
+|-----------------------|---------|----------|------------------------------------------------------------------------|
+| `type`                | string  | Yes      | `status`.                                                              |
+| `message`             | string  | Yes      | Human-readable status message.                                         |
+| `fatal`               | boolean | Yes      | Normally false.                                                        |
+| `uuid`                | string  | No       | Player UUID included in successful connection status.                  |
+| `username`            | string  | No       | Player name included in successful connection status.                  |
+| `waitingForMinecraft` | boolean | No       | `true` while waiting for the player/voice chat; omitted otherwise.     |
+| `joinTimeoutSeconds`  | integer | No       | Positive timeout countdown hint; only sent with `waitingForMinecraft`. |
+
+{% dropdownEnd %}
+
+{% dropdownStart error %} **Direction:** Server → Client  
+**Description:** Reports an operation or session error.
+
+**Structure**
+
+```json
+{
+  "type": "error",
+  "message": "Request rejected",
+  "fatal": false,
+  "waitingForMinecraft": true,
+  "joinTimeoutSeconds": 30
+}
+```
+
+**Fields:**
+
+| Field                 | Type    | Required | Meaning                                                                     |
+|-----------------------|---------|----------|-----------------------------------------------------------------------------|
+| `type`                | string  | Yes      | `error`.                                                                    |
+| `message`             | string  | Yes      | Human-readable error message.                                               |
+| `fatal`               | boolean | Yes      | Indicates whether the client should stop automatic reconnect.               |
+| `waitingForMinecraft` | boolean | No       | Present as `true` when waiting for Minecraft/voice chat; otherwise omitted. |
+| `joinTimeoutSeconds`  | integer | No       | Positive wait timeout; conditionally present with `waitingForMinecraft`.    |
+
+Fatal errors commonly precede a close.
+{% dropdownEnd %}
+
+{% dropdownStart generic %} **Direction:** Server → Client  
+**Description:** Generic informational text message.
+
+**Structure**
+
+```json
+{
+  "type": "generic",
+  "message": "Information",
   "fatal": false
 }
 ```
 
-Supported text packet `type` values:
+**Fields:**
 
-| Type               | Meaning                                   |
-|--------------------|-------------------------------------------|
-| `status`           | Normal state update.                      |
-| `error`            | Recoverable or fatal error message.       |
-| `chat`             | Chat message delivered to the web client. |
-| `generic`          | Non-specific informational message.       |
-| `capabilities_ack` | Audio transport selection response.       |
+| Field     | Type    | Required | Meaning                               |
+|-----------|---------|----------|---------------------------------------|
+| `type`    | string  | Yes      | `generic`.                            |
+| `message` | string  | Yes      | Human-readable informational message. |
+| `fatal`   | boolean | Yes      | Normally false.                       |
 
-When `fatal` is `true`, the browser stops reconnecting automatically.
+{% dropdownEnd %}
 
-## Close Codes
+{% dropdownStart chat %} **Direction:** Server → Client  
+**Description:** Delivers mirrored public chat.
 
-|   Code | Meaning                                 |
-|-------:|-----------------------------------------|
-| `1001` | Generic close.                          |
-| `4001` | Session replaced by another connection. |
-| `4002` | Timeout close.                          |
-| `4003` | Player left the game.                   |
-| `4004` | Fatal error.                            |
-| `4005` | Packet error.                           |
-| `4006` | Server shutdown.                        |
-| `4007` | Closed session.                         |
-| `4008` | Outdated client.                        |
+**Structure**
 
-Known close reasons used by compatibility validation:
+```json
+{
+  "type": "chat",
+  "message": "<PlayerName> hello",
+  "fatal": false,
+  "html": "<span>safe formatted text</span>"
+}
+```
 
-| Code   | Reason                       | Meaning                                                   |
-|--------|------------------------------|-----------------------------------------------------------|
-| `4005` | `invalid_client_info`        | Client type metadata is malformed or incomplete.          |
-| `4005` | `unsupported_client_type`    | The client type is unknown or blocked by config.          |
-| `4008` | `update_required`            | Browser build id is missing or stale.                     |
-| `4008` | `app_protocol_unsupported`   | Svg-App targets an unsupported server version.            |
+**Fields**
 
-## Client To Server Audio
+| Field     | Type    | Required | Meaning                                 |
+|-----------|---------|----------|-----------------------------------------|
+| `type`    | string  | Yes      | `chat`.                                 |
+| `message` | string  | Yes      | Plain text chat line.                   |
+| `fatal`   | boolean | Yes      | Always false.                           |
+| `html`    | string  | No       | Optional safe formatted display markup. |
 
-The 0.1.2-3 web client sends microphone audio as binary websocket frames after authentication.
+Public, noncancelled game chat is mirrored. Private messages, whispers, and commands are not. Chat sent by a web client
+may be shown locally by the sender; peer clients receive the game mirror.
+{% dropdownEnd %}
 
-Current packet shape:
+{% dropdownStart capabilities_ack %} **Direction:** Server → Client  
+**Description:** Acknowledges an accepted capabilities report.
 
-| Field              | Value                           |
-|--------------------|---------------------------------|
-| Encoding           | PCM signed 16-bit little-endian |
-| Channels           | Mono                            |
-| Sample rate        | 48000 Hz                        |
-| Samples per packet | 960                             |
-| Bytes per packet   | 1920                            |
+**Structure**
 
-The server validates the packet as 960 PCM samples, encodes it to Opus through the Simple Voice Chat API, and forwards it into the voice chat connection.
+```json
+{
+  "type": "capabilities_ack"
+}
+```
 
-Client mic Opus encoding is intentionally split into a future PR. It is not part of the 0.1.2 PR #45 protocol changes.
+**Fields:**
 
-## Server To Client Legacy Audio
+| Field  | Type   | Required | Meaning             |
+|--------|--------|----------|---------------------|
+| `type` | string | Yes      | `capabilities_ack`. |
 
-In `legacy` mode, server-to-client audio is a raw binary PCM frame without an envelope.
+{% dropdownEnd %}
 
-Packet shape:
+{% dropdownStart voice_players %} **Direction:** Server → Client  
+**Description:** Personalized online player roster, refreshed when players join or leave.
 
-| Field           | Value                                             |
-|-----------------|---------------------------------------------------|
-| Encoding        | PCM signed 16-bit little-endian                   |
-| Channels        | Usually stereo after server-side spatial handling |
-| Sample rate     | 48000 Hz                                          |
-| Envelope/header | None                                              |
+**Structure**
+```json
+{
+  "type": "voice_players",
+  "players": [
+    {
+      "uuid": "00000000-0000-0000-0000-000000000001",
+      "name": "Alex"
+    }
+  ]
+}
+```
 
-The browser treats non-`svg-v2` binary frames as legacy PCM.
+**Fields**
 
-## Server To Client `svg-v2` Audio
+| Field            | Type   | Required | Meaning                                            |
+|------------------|--------|----------|----------------------------------------------------|
+| `type`           | string | Yes      | `voice_players`.                                   |
+| `players`        | array  | Yes      | Online players excluding the recipient's own UUID. |
+| `players[]`      | object | Yes      | One online player entry.                           |
+| `players[].uuid` | string | Yes      | Player UUID.                                       |
+| `players[].name` | string | Yes      | Player name.                                       |
 
-In `svg-v2` mode, server-to-client audio uses a versioned binary frame. Multibyte fields are little-endian.
+{% dropdownEnd %}
 
-| Field        |     Size | Description                                |
-|--------------|---------:|--------------------------------------------|
-| `magic`      |  2 bytes | ASCII `SV`                                 |
-| `version`    |   1 byte | `2`                                        |
-| `flags`      |   1 byte | Packet flags                               |
-| `sequence`   |  4 bytes | Packet sequence number                     |
-| `panQ15`     |  2 bytes | Signed Q15 pan metadata, `-1.0` to `1.0`   |
-| `gainQ15`    |  2 bytes | Unsigned Q15 gain metadata, `0.0` to `1.0` |
-| `sampleRate` |  2 bytes | Sample rate, normally `48000`              |
-| `channels`   |   1 byte | Source channel count                       |
-| `codec`      |   1 byte | `1=opus`, `2=pcm16le`                      |
-| `payloadLen` |  4 bytes | Payload length                             |
-| `payload`    | variable | Codec payload                              |
+{% dropdownStart groups %} **Direction:** Server → Client  
+**Description:** Sends available groups and recipient-specific membership, after authentication and group changes.
 
-Known flag values:
+**Structure**
+```json
+{
+  "type": "groups",
+  "groups": [
+    {
+      "name": "Party",
+      "type": "OPEN",
+      "hasPassword": true
+    }
+  ],
+  "current": "Party",
+  "members": [
+    {
+      "uuid": "00000000-0000-0000-0000-000000000001",
+      "name": "Alex",
+      "self": true
+    }
+  ],
+  "currentType": "OPEN",
+  "currentHasPassword": true
+}
+```
 
-| Flag                       |  Value | Meaning                                          |
-|----------------------------|-------:|--------------------------------------------------|
-| `FLAG_STATIC_PACKET`       | `0x01` | Source packet is static/non-positional.          |
-| `FLAG_DISTANCE_ATTENUATED` | `0x02` | Server calculated distance attenuation metadata. |
-| `FLAG_HAS_PAN`             | `0x04` | Frame includes pan metadata.                     |
+**Fields**
 
-The current `svg-v2` receive path usually sends Opus payloads with compact spatial metadata. The browser decodes the payload and applies pan/gain locally before enqueueing PCM into the speaker worklet.
+| Field                  | Type           | Required | Meaning                                                                              |
+|------------------------|----------------|----------|--------------------------------------------------------------------------------------|
+| `type`                 | string         | Yes      | `groups`.                                                                            |
+| `groups`               | array          | Yes      | Available groups.                                                                    |
+| `groups[]`             | object         | Yes      | One available group entry.                                                           |
+| `groups[].name`        | string         | Yes      | Group name.                                                                          |
+| `groups[].type`        | string         | Yes      | `OPEN`, `NORMAL`, `ISOLATED`.                                                        |
+| `groups[].hasPassword` | boolean        | Yes      | Whether joining requires a password; password itself is never sent.                  |
+| `current`              | string or null | Yes      | Current group name, or null.                                                         |
+| `members`              | array          | Yes      | Members of current group, empty when none.                                           |
+| `members[]`            | object         | Yes      | One member of the current group.                                                     |
+| `members[].uuid`       | string         | Yes      | Member UUID.                                                                         |
+| `members[].name`       | string         | Yes      | Member name.                                                                         |
+| `members[].self`       | boolean        | Yes      | True when this entry is the recipient.                                               |
+| `currentType`          | string or null | Yes      | Current group's type (`OPEN`, `NORMAL`, `ISOLATED`), or null with no current group.  |
+| `currentHasPassword`   | boolean        | Yes      | Whether the current group requires a password; false when there is no current group. |
 
-## Compatibility Rules
+{% dropdownEnd %}
 
-| Client/server state                                            | Expected behavior                               |
-|----------------------------------------------------------------|-------------------------------------------------|
-| New client, `transport-mode=auto`, decoder ready               | Server selects `svg-v2`.                        |
-| New client, decoder unavailable                                | Server uses `legacy` when fallback is enabled.  |
-| Old client with no capability packet                           | Server remains on `legacy`.                     |
-| `transport-mode=legacy`                                        | Server always uses `legacy`.                    |
-| `transport-mode=svg-v2`, fallback disabled, unsupported client | No compatible receive-audio path is guaranteed. |
+Unknown packet types produce a nonfatal `error`.
 
-## Local Manual Testing Checklist
+Control disconnect codes include:
 
-- Web join with matching `clientType.serverBuild` joins successfully.
-- Legacy browser join with matching top-level `build` still joins successfully.
-- Web join with missing or stale build is rejected with `4008` / `update_required`.
-- Svg-App join with `clientType.type = "Svg-App"` and matching `serverVersion` reaches normal authentication without browser build.
-- Svg-App wrong password follows the existing authentication failure path.
-- Svg-App server-version mismatch receives `4008` / `app_protocol_unsupported`.
-- Malformed or old Android metadata receives `4005` and does not reach authentication.
-- Client type blacklist and whitelist modes reject the expected client types before authentication.
-- Authenticated Svg-App client sends `capabilities` and receives `capabilities_ack`.
-- Svg-App chat send/receive works after authentication.
-- Svg-App microphone audio still sends PCM16LE frames after join unless a later app version implements `svg-v2` send/receive.
-- Server-to-client legacy and `svg-v2` audio behavior remain unchanged.
+- `4001` replaced session,
+- `4002` timeout,
+- `4003` player left,
+- `4004` fatal error,
+- `4005` packet error,
+- `4006` server shutdown,
+- `4007` closed session,
+- `4008` outdated client.
+
+Compatibility closes include
+
+- `4005` `invalid_client_info` / `unsupported_client_type`
+- `4008` `update_required`.
+
+**Looking for the audio protocol?**
+
+Audio uses a separate binary transport rather than the regular JSON packet protocol. See
+the [Audio Transport documentation]({% project_link api/audio-transport %}) for the complete breakdown.

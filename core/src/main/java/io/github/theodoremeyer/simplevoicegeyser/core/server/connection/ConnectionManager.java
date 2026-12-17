@@ -1,11 +1,14 @@
 package io.github.theodoremeyer.simplevoicegeyser.core.server.connection;
 
+import io.github.theodoremeyer.simplevoicegeyser.common.ConnectionStates;
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 import io.github.theodoremeyer.simplevoicegeyser.core.api.sender.SvgPlayer;
-import io.github.theodoremeyer.simplevoicegeyser.core.audio.AudioSessionNegotiation;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.connection.compatibility.ClientIdentity;
+import io.github.theodoremeyer.simplevoicegeyser.core.session.SessionNegotiation;
 import org.eclipse.jetty.websocket.api.Session;
 
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -25,17 +28,17 @@ public final class ConnectionManager {
     public ConnectionManager() {}
 
     /**
-     * Connect a Session, and hold Identity and AudioSessionNegotiation for the player.
+     * Connect a session and retain client identity and reported session information.
      * @param session Session to connect
      * @param player player Session represents
-     * @param audioNegotiation the negotiation session
+     * @param sessionNegotiation reported release, build, and capabilities
      * @param clientIdentity Client's Identity
      * @return the SvgConnection
      */
     public SvgConnection connect(
             Session session,
             SvgPlayer player,
-            AudioSessionNegotiation audioNegotiation,
+            SessionNegotiation sessionNegotiation,
             ClientIdentity clientIdentity
     ) {
 
@@ -52,7 +55,7 @@ public final class ConnectionManager {
             );
         }
 
-        SvgConnection connection = new SvgConnection(session, player, audioNegotiation, clientIdentity);
+        SvgConnection connection = new SvgConnection(session, player, sessionNegotiation, clientIdentity);
         connections.put(player.getUniqueId(), connection);
 
         SvgCore.getLogger().info(
@@ -69,6 +72,15 @@ public final class ConnectionManager {
      */
     public SvgConnection get(UUID uuid) {
         return connections.get(uuid);
+    }
+
+    /**
+     * All active authenticated websocket connections.
+     *
+     * @return unmodifiable view of live connections
+     */
+    public Collection<SvgConnection> getAll() {
+        return Collections.unmodifiableCollection(connections.values());
     }
 
     /**
@@ -108,8 +120,19 @@ public final class ConnectionManager {
      * Disconnect all Connections
      */
     public void disconnectAll() {
+        disconnectAll("Server shutting down");
+    }
+
+    /**
+     * Disconnect all Connections with a custom close reason.
+     * @param reason websocket close reason
+     */
+    public void disconnectAll(String reason) {
+        String closeReason = reason == null || reason.isBlank()
+                ? "Server shutting down"
+                : reason;
         for (SvgConnection connection : connections.values()) {
-            connection.disconnect(1001, "Server shutting down");
+            connection.disconnect(1001, closeReason);
         }
 
         connections.clear();
