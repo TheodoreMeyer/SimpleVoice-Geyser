@@ -1,4 +1,6 @@
-import {SvgClient} from "../client.js";
+import {SvgClient} from "../svg-api.js";
+import {SvgUI} from "../ui.js";
+import {ChatLogger} from "./chat-logger.js";
 
 /**
  * Maps SvgClientOptions to HTML data-svg attributes.
@@ -137,11 +139,27 @@ export class SvgBuilder {
 
     /**
      * Builds a SvgClient using the configured HTML.
+     * Default UI is mounted from {@code web/def} after {@link SvgClient#start}.
      *
      * @returns {SvgClient}
      */
     build() {
-        return new SvgClient(this.#resolveObject(ELEMENTS));
+        const options = this.#resolveObject(ELEMENTS);
+        const {chat, ui} = options;
+        const client = new SvgClient({});
+        const startProtocol = client.start.bind(client);
+        client.start = async () => {
+            await startProtocol();
+            new ChatLogger(chat, client).init();
+            client.ui = new SvgUI({
+                client,
+                audioRuntime: client.audioRuntime,
+                ...ui
+            });
+            await client.ui.init();
+            return client;
+        };
+        return client;
     }
 
     /**

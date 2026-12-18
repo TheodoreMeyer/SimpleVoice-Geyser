@@ -26,7 +26,7 @@ This page documents version upgrade behavior and breaking changes.
 - **Folia:** region-safe EntityScheduler messaging and spatial yaw cache; same Spigot jar (`folia-supported: true`). See [Compatibility]({% project_link install/compatibility %}).
 - **Client version gate** uses `client.require-latest` (default `true`: exact major.minor.patch). Set `false` to accept any patch on the same major.minor line. Git build hashes identify builds and are not compared exactly.
 - **`/svg reload`** restarts Jetty; players need `svg.admin` (default op). Connected web clients are disconnected.
-- **Web UI:** SVC-style hub / Settings / Groups / volumes; wipe `plugins/<SimpleVoice-Geyser>/web/` (or Fabric `config/.../web/`) after upgrade so HTML/JS/CSS extract cleanly, then hard-refresh (`Ctrl+F5`).
+- **Web UI:** SVC-style hub / Settings / Groups / volumes. Extracted layout is flattened: `web/index.html`, UI under `web/js|css|images`, library as `web/svg.js` (+ map) and worklets under `web/audio/` (no `web/def/` or `web/lib/` in the jar). **Wipe** `plugins/<SimpleVoice-Geyser>/web/` (Velocity proxy data dir, or Fabric `config/.../web/`) after upgrade so old trees do not linger, then hard-refresh (`Ctrl+F5`).
 - **Create Group** offers Isolated / Normal / Open (default Isolated). A password only locks who may join — it does not mute nearby players.
 - **Pending join:** after a valid web password, the server waits up to `client.vctimeout` seconds (default 60) for the player to appear in Minecraft. Floodgate usernames use Floodgate’s configured prefix (not a hardcoded `.`).
 - **Web branding** via `client.web.*` (`default-language`, `server-name`, `tagline`, `default-theme` default **light**),

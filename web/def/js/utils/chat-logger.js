@@ -1,61 +1,29 @@
-/**
- * @import {ChatElements} from "./types.js"
- */
-
-export class Logger {
-
-    static handler = console.log;
-
-    /**
-     * @param {(msg: string, html?: string|null) => void} handler
-     */
-    static setHandler(handler) {
-        Logger.handler = handler;
-    }
-
-    /**
-     * @param {string} msg
-     * @param {string} [html]
-     */
-    static log(msg, html) {
-        Logger.handler(msg, html);
-    }
-
-    /**
-     * @param {string} msg
-     */
-    static debug(msg) {
-        console.log(`[DEBUG]: ` + msg);
-    }
-}
+import {Logger} from "../svg-api.js";
 
 const TIMESTAMPS_KEY = "svg.chat.showTimestamps";
 
+/**
+ * Default-UI chat panel wired to {@link SvgClient#sendChat}.
+ */
 export class ChatLogger {
 
-    /** @type {ChatElements} */
-    options;
-
     /**
-     * @param {ChatElements} options
-     * @param {*} webSocketController
+     * @param {{
+     *   logEl: HTMLElement,
+     *   inputEl: HTMLInputElement,
+     *   sendBtn: HTMLButtonElement,
+     *   timestampsToggle?: HTMLInputElement|null
+     * }} options
+     * @param {{ sendChat: (msg: string) => void }} client
      */
-    constructor(
-        options,
-        webSocketController
-    ) {
-
+    constructor(options, client) {
         this.options = options;
-        this.webSocketController =
-            webSocketController;
+        this.client = client;
         this.showTimestamps = this.#loadTimestampsPref();
     }
 
     init() {
-
-        Logger.setHandler(
-            this.handleMessage.bind(this)
-        );
+        Logger.setHandler(this.handleMessage.bind(this));
 
         this.options.logEl.replaceChildren();
         this.#applyTimestampsClass();
@@ -70,28 +38,15 @@ export class ChatLogger {
             });
         }
 
-        this.options.sendBtn.addEventListener(
-            "click",
-            () => {
-
-                const msg =
-                    this.options.inputEl.value.trim();
-
-                if (!msg) {
-                    return;
-                }
-
-                this.webSocketController.sendChat(
-                    msg
-                );
-
-                Logger.log(
-                    "[You] " + msg
-                );
-
-                this.options.inputEl.value = "";
+        this.options.sendBtn.addEventListener("click", () => {
+            const msg = this.options.inputEl.value.trim();
+            if (!msg) {
+                return;
             }
-        );
+            this.client.sendChat(msg);
+            Logger.log("[You] " + msg);
+            this.options.inputEl.value = "";
+        });
     }
 
     /**
@@ -116,8 +71,7 @@ export class ChatLogger {
 
         line.append(time, body);
         this.options.logEl.appendChild(line);
-        this.options.logEl.scrollTop =
-            this.options.logEl.scrollHeight;
+        this.options.logEl.scrollTop = this.options.logEl.scrollHeight;
     }
 
     #loadTimestampsPref() {

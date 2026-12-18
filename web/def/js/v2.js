@@ -1,9 +1,14 @@
 import {hidePlayerIdentity, initPlayerIdentity} from "./player-identity.js";
-import {setFloodgateUsernamePrefix} from "./skin-url.js";
+import {
+    CallableEvent,
+    DisconnectPolicy,
+    Event,
+    savedLogin,
+    setFloodgateUsernamePrefix
+} from "./svg-api.js";
 import {initTheme} from "./theme.js";
 import {SvgBuilder} from "./utils/builder.js";
 import {SvgLang} from "./utils/lang.js";
-import {SvgWebSocket} from "./websocket.js";
 
 // Safety net if the inline cleaner in index.html did not run
 try {
@@ -32,7 +37,7 @@ if (SvgLang.webBranding.authType !== "password") {
         usernameField?.removeAttribute("required");
         usernameField?.closest(".joinField")?.setAttribute("hidden", "");
     }
-    const saved = SvgWebSocket.savedLogin();
+    const saved = savedLogin();
     if (saved?.username && usernameField) {
         usernameField.value = saved.username;
     }
@@ -43,8 +48,7 @@ initTheme(SvgLang.webBranding);
 initPlayerIdentity();
 
 const client = SvgBuilder.fromDocument().build();
-
-await client.start();
+client.setAuthType(SvgLang.webBranding.authType);
 
 const ALERT_AUTO_DISMISS_MS = 60_000;
 const alertOverlay = document.getElementById("alertOverlay");
@@ -116,8 +120,7 @@ document.getElementById("chatInput").addEventListener("keydown", (event) => {
 });
 
 // Detect connection state to show appropriate section.
-// Must persist across connect() — connect() clears non-persistent listeners.
-client.webSocketController.addEventListener("statusChange", (status) => {
+client.registerEvent(Event.STATUS_CHANGE, (status) => {
     if (status.waitingForMinecraft) {
         startPendingJoinCountdown(status.joinTimeoutSeconds);
         return;
@@ -126,6 +129,7 @@ client.webSocketController.addEventListener("statusChange", (status) => {
     if (status.connected) {
         stopPendingJoinCountdown();
         document.body.classList.add("connected");
+        client.callEvent(CallableEvent.ON_JOIN, status);
         // Disable join credentials so browsers stop treating chat as a password/username field.
         const username = document.getElementById("username");
         const password = document.getElementById("password");
@@ -158,39 +162,41 @@ client.webSocketController.addEventListener("statusChange", (status) => {
         password.autocomplete = "current-password";
     }
 
-    if (status.code === SvgWebSocket.DisconnectPolicy.OUTDATED || status.reason === "update_required") {
+    if (status.code === DisconnectPolicy.OUTDATED || status.reason === "update_required") {
         showAlertOverlay(SvgLang.string("alertOutdatedClient"));
         return;
     }
 
-    if (SvgWebSocket.DisconnectPolicy.FATAL.has(status.code) || status.reason === "fatal") {
+    if (DisconnectPolicy.FATAL.has(status.code) || status.reason === "fatal") {
         showAlertOverlay(SvgLang.string("alertFatalDisconnect"));
         return;
     }
 
-    if (status.code === SvgWebSocket.DisconnectPolicy.SERVER_SHUTDOWN) {
+    if (status.code === DisconnectPolicy.SERVER_SHUTDOWN) {
         showAlertOverlay(`${SvgLang.string("alertServerShutdownPrefix")} ${status.reason}`);
         return;
     }
 
-    if (status.code === SvgWebSocket.DisconnectPolicy.TIMEOUT
+    if (status.code === DisconnectPolicy.TIMEOUT
         || status.reason === "join_wait_expired") {
         showAlertOverlay(SvgLang.string("alertJoinWaitExpired"));
         return;
     }
 
-    if (SvgWebSocket.DisconnectPolicy.NO_RECONNECT.has(status.code)) {
+    if (DisconnectPolicy.NO_RECONNECT.has(status.code)) {
         showAlertOverlay(SvgLang.string("alertNotReconnecting"));
     }
 }, true);
 
-client.webSocketController.addEventListener("message", (data) => {
+client.registerEvent(Event.MESSAGE, (data) => {
     if (data.type === "json" && (data.packetType === "error" || data.fatalAuthError === true)) {
         const prefix = data.packetType || "Info";
         const detail = data.msg || SvgLang.string("alertUnparseable");
         showAlertOverlay(`${prefix}: ${detail}`);
     }
 }, true);
+
+await client.start();
 
 // Language Changer
 const langBtn = document.getElementById("langBtn");

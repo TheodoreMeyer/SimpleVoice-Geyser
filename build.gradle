@@ -1,6 +1,9 @@
- plugins {
+plugins {
     id("base")
+    id("com.github.node-gradle.node") version "7.1.0"
 }
+
+import com.github.gradle.node.npm.task.NpmTask
 
 tasks.withType(Jar).configureEach {
     enabled = false
@@ -74,6 +77,48 @@ subprojects {
         }
     }
 }
+
+node {
+    download = true
+    version = "20.18.1"
+    nodeProjectDir = file("${rootDir}/web")
+}
+
+tasks.register("bundleWebLib", NpmTask) {
+    group = "build"
+    description = "esbuild web/lib/js/client.js → build/web-bundle/svg.js (+ map)"
+    dependsOn(tasks.named("npmInstall"))
+    args = ["run", "build:lib"]
+    inputs.dir(layout.projectDirectory.dir("web/lib"))
+    inputs.file(layout.projectDirectory.file("web/package.json"))
+    inputs.files(fileTree(dir: "web", include: "package-lock.json"))
+    outputs.file(layout.buildDirectory.file("web-bundle/svg.js"))
+    outputs.file(layout.buildDirectory.file("web-bundle/svg.js.map"))
+}
+
+tasks.register("bundleWebAssets") {
+    group = "build"
+    description = "Compile svg.js and stage unbundled audio worklets for jar packaging"
+    dependsOn(tasks.named("bundleWebLib"))
+
+    inputs.dir(layout.projectDirectory.dir("web/lib/js/audio"))
+    inputs.files(
+            layout.buildDirectory.file("web-bundle/svg.js"),
+            layout.buildDirectory.file("web-bundle/svg.js.map")
+    )
+    outputs.dir(layout.buildDirectory.dir("web-bundle"))
+
+    doLast {
+        copy {
+            from(layout.projectDirectory.dir("web/lib/js/audio")) {
+                include("microphone.js", "speaker.js")
+            }
+            into(layout.buildDirectory.dir("web-bundle/audio"))
+        }
+    }
+}
+
+ext.bundleWebAssetsTask = tasks.named("bundleWebAssets")
 
 tasks.register("collectJars", Copy) {
     group = "build"
