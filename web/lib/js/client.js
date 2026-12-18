@@ -42,6 +42,8 @@ export class SvgClient {
         this.options = options;
         /** @private */
         this.webSocketController = null;
+        /** @type {"password"|"token"|"both"} */
+        this.authType = ["token", "both"].includes(options.authType) ? options.authType : "password";
         /** @type {Map<string, Set<Function>>} */
         this.#hostListeners = new Map();
         this.#wired = false;
@@ -58,6 +60,7 @@ export class SvgClient {
     async start() {
         this.audioController = new SvgAudio();
         this.webSocketController = new SvgWebSocket(this.audioController);
+        this.webSocketController.setAuthType(this.authType);
 
         try {
             this.audioRuntime = await this.audioController.initAudio();
@@ -70,6 +73,17 @@ export class SvgClient {
 
         this.webSocketController.initWebSocket();
         this.#wireBuiltinEvents();
+    }
+
+    /**
+     * Server auth mode from /web/config ({@code password}|{@code token}|{@code both}).
+     * Call before {@link connect} so /auth request body matches the server.
+     *
+     * @param {"password"|"token"|"both"|string} authType
+     */
+    setAuthType(authType) {
+        this.authType = ["token", "both"].includes(authType) ? authType : "password";
+        this.webSocketController?.setAuthType(this.authType);
     }
 
     /**
@@ -381,6 +395,7 @@ SvgClient.getGamepadButtonName = Gamepad.getGamepadButtonName;
 
 SvgClient.createHandoffPayload = SessionHandoff.createHandoffPayload;
 SvgClient.takeHandoffTicket = SessionHandoff.takeHandoffTicket;
+SvgClient.savedLogin = SvgWebSocket.savedLogin.bind(SvgWebSocket);
 
 if (typeof globalThis !== "undefined") {
     globalThis.SvgClient = SvgClient;

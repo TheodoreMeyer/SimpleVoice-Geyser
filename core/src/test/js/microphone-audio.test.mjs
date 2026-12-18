@@ -3,7 +3,6 @@ import {readFile} from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 import {SvgAudio} from "../../../../web/lib/js/audio/audio.js";
-import {SvgLang} from "../../../../web/def/js/utils/lang.js";
 import {SvgWebSocket} from "../../../../web/lib/js/websocket.js";
 import {
     isBackendTransferStatus,
@@ -191,9 +190,9 @@ test("token mode needs no username: trades a code for a saved login, reconnects 
         writable: true,
         value: {getItem: key => store.get(key) ?? null, setItem: (key, v) => store.set(key, v), removeItem: key => store.delete(key)}
     });
-    SvgLang.webBranding.authType = "token";
+    f.client.setAuthType("token");
     t.after(() => {
-        SvgLang.webBranding.authType = "password";
+        f.client.setAuthType("password");
         if (original) Object.defineProperty(globalThis, "localStorage", original);
         else delete globalThis.localStorage;
     });
@@ -232,9 +231,9 @@ test("both mode sends what was typed as a password and a code, and the saved log
         writable: true,
         value: {getItem: key => store.get(key) ?? null, setItem: (key, v) => store.set(key, v), removeItem: key => store.delete(key)}
     });
-    SvgLang.webBranding.authType = "both";
+    f.client.setAuthType("both");
     t.after(() => {
-        SvgLang.webBranding.authType = "password";
+        f.client.setAuthType("password");
         if (original) Object.defineProperty(globalThis, "localStorage", original);
         else delete globalThis.localStorage;
     });

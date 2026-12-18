@@ -6,7 +6,6 @@ import {
 } from "./audio/AudioByteDecompiler.js";
 import {applyUserGain, noteHeard, setRoster} from "./audio/receive-volumes.js";
 import {Logger} from "./utils/logger.js";
-import {SvgLang} from "./utils/lang.js";
 import {
     isBackendTransferStatus,
     isMicFrameFresh,
@@ -44,6 +43,8 @@ export class SvgWebSocket {
         this.lastCredentials = null;
         this.lastTicket = null;
         this.lastTicketIssuedAt = 0;
+        /** @type {"password"|"token"|"both"} server auth mode from /web/config (not UI branding). */
+        this.authType = "password";
         this.connectAttempt = 0;
         this.micEncoder = null;
         this.micEncoderGeneration = 0;
@@ -51,6 +52,13 @@ export class SvgWebSocket {
         this._rxBinaryQueue = [];
         this._rxBinaryProcessing = false;
         this.#resetState();
+    }
+
+    /**
+     * @param {"password"|"token"|"both"|string} authType
+     */
+    setAuthType(authType) {
+        this.authType = ["token", "both"].includes(authType) ? authType : "password";
     }
 
     initWebSocket() {
@@ -80,7 +88,7 @@ export class SvgWebSocket {
 
     #loginSecret() {
         const {password} = this.lastCredentials;
-        const {authType} = SvgLang.webBranding;
+        const authType = this.authType;
         if (authType === "password") {
             return {secret: {password}, usedSaved: false};
         }

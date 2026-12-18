@@ -39,3 +39,4 @@ export const getGamepadButtonName = Api.getGamepadButtonName.bind(Api);
 
 export const createHandoffPayload = Api.createHandoffPayload.bind(Api);
 export const takeHandoffTicket = Api.takeHandoffTicket.bind(Api);
+export const savedLogin = Api.savedLogin.bind(Api);

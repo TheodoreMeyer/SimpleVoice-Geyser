@@ -3,6 +3,7 @@ import {
     CallableEvent,
     DisconnectPolicy,
     Event,
+    savedLogin,
     setFloodgateUsernamePrefix
 } from "./svg-api.js";
 import {initTheme} from "./theme.js";
@@ -36,7 +37,7 @@ if (SvgLang.webBranding.authType !== "password") {
         usernameField?.removeAttribute("required");
         usernameField?.closest(".joinField")?.setAttribute("hidden", "");
     }
-    const saved = SvgWebSocket.savedLogin();
+    const saved = savedLogin();
     if (saved?.username && usernameField) {
         usernameField.value = saved.username;
     }
@@ -47,6 +48,7 @@ initTheme(SvgLang.webBranding);
 initPlayerIdentity();
 
 const client = SvgBuilder.fromDocument().build();
+client.setAuthType(SvgLang.webBranding.authType);
 
 const ALERT_AUTO_DISMISS_MS = 60_000;
 const alertOverlay = document.getElementById("alertOverlay");

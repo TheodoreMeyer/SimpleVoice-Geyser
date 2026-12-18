@@ -16,7 +16,7 @@
  * Chat DOM wiring belongs in the default UI, not the library.
  *
  * @typedef {Object} SvgClientOptions
- * @property {Record<string, never>} [unused]
+ * @property {"password"|"token"|"both"} [authType] server auth mode from /web/config
  */
 
 export {};
