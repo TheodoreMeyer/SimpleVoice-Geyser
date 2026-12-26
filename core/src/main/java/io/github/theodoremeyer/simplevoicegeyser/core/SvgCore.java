@@ -98,6 +98,9 @@ public final class SvgCore {
         }
 
         try {
+            getLogger().info("Thanks for using Simple Voice Geyser v" + VERSION + "!");
+            getLogger().info("Discord Support: https://discord.gg/JAaErFqpyw");
+
             if (getConfig().DEBUG.get()) {
                 getLogger().info("Debug mode enabled.");
                 getLogger().setDebug(true);

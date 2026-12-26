@@ -76,3 +76,7 @@ Feedback, issues, and contributions are welcome.
 ## Repository
 
 [SimpleVoice-Geyser](https://github.com/theodoremeyer/simplevoice-geyser)
+
+## Discord Server
+
+[https://discord.gg/JAaErFqpyw](https://discord.gg/JAaErFqpyw)

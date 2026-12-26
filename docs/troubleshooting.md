@@ -6,7 +6,8 @@ project: simplevoicegeyser
 
 # Troubleshooting
 
-Find the message or symptom you see, then read the cause. Please look through the docs and earlier issues before opening a new one.
+Find the message or symptom you see, then read the cause. Please look through the docs and earlier issues before opening
+a new one on discord or GitHub.
 
 ## The voice page will not open
 
@@ -48,7 +49,7 @@ Find the message or symptom you see, then read the cause. Please look through th
 
 - Wipe `plugins/<SimpleVoice-Geyser>/web/` and hard-refresh so the client logs inbound `type: "chat"` packets.
 - Ensure `client.web-chat-enabled: true` in `config.yml`.
-- Only **public** Minecraft chat is mirrored (not whispers/commands). Cancelled chat (mute plugins) is skipped.
+- Only **public** Minecraft chat is mirrored (not whispers/commands). Canceled chat (mute plugins) is skipped.
 
 ## People nearby hear my group (or I hear outsiders)
 
@@ -63,7 +64,11 @@ Find the message or symptom you see, then read the cause. Please look through th
 
 See the troubleshooting list in [Velocity Proxy Setup]({% project_link velocity %}).
 
-## Opening an issue
+## Discord Server
+
+Join our Discord server for help and discussion: [https://discord.gg/JAaErFqpyw](https://discord.gg/JAaErFqpyw)
+
+## Opening an issue on Github
 
 * Ensure all dependencies match supported versions
 * Check server logs for startup errors

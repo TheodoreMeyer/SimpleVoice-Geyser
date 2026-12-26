@@ -24,6 +24,8 @@
 
 A Geyser Extension to allow Bedrock Clients to connect with Simple voice Chat.
 
+Discord Support: [https://discord.gg/JAaErFqpyw](https://discord.gg/JAaErFqpyw)
+
 ## What can the Plugin/extension do?
 - Allow Bedrock Players to voice chat with Java Players through a web page or the [Svg-App](https://github.com/TheodoreMeyer/Svg-App) for Android.
 - Configured to also allow Java Players without the SVC Mod to join the chat.
@@ -48,7 +50,8 @@ A Geyser Extension to allow Bedrock Clients to connect with Simple voice Chat.
 - More Web browser support.
 
 ## Suggestions?
-Reach out through issues!
+
+Reach out through issues or discord!
 
 ## Dependencies used
 - [Geysermc.org](https://geysermc.org)

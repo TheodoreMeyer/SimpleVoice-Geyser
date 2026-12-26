@@ -103,6 +103,9 @@ public final class VelocityPlugin {
      */
     @Subscribe
     public void onProxyInitialize(ProxyInitializeEvent event) {
+        getLogger().info("Thanks for using Simple Voice Geyser v" + BuildInfo.PROJECT_VERSION + "!");
+        getLogger().info("Discord Support: https://discord.gg/JAaErFqpyw");
+
         this.dataDirectory = ProxyDataFolders.resolve(injectedDataDirectory, logger);
         File dataDir = dataDirectory.toFile();
         if (!dataDir.exists()) {
