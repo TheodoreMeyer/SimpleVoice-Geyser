@@ -1,27 +1,29 @@
-import {getConnectedGamepad, getGamepadButtonName} from "./gamepad.js";
-import {Logger} from "./utils/logger.js";
 import {SvgLang} from "./utils/lang.js";
+import {appendUiChat} from "./utils/chat-logger.js";
+import {gamepadButtonLabel} from "./gamepad-labels.js";
 
 /**
- * @import {PttElements} from "./utils/types.js"
+ * @import {PttElements} from "./utils/internal-types.js"
  */
 
-const TRANSMIT_MODE_KEY = "svgTransmitMode";
 const PTT_BINDING_KEY = "svgPttBinding";
 const ALLOW_BACKGROUND_PTT_KEY = "svgAllowBackgroundPtt";
 
 export class PttController {
 
     /**
-     * @param {PttElements} elements
+     * @param {PttElements & {client?: import("./svg-api.js").SvgClient}} elements
      */
     constructor(elements) {
         this.elements = elements;
+        this.client = elements.client;
 
         this.pttSources = new Set();
 
         this.bindingCaptureActive = false;
         this.muted = false;
+        /** Chrome flag from {@code TRANSMIT_MODE_CHANGED} — not a lib mode query. */
+        this.pttChrome = false;
 
         this.pttBinding = this.#loadPttBinding();
         this.allowBackgroundPtt = localStorage.getItem(ALLOW_BACKGROUND_PTT_KEY) === "true";
@@ -32,19 +34,20 @@ export class PttController {
     // ==================================================
 
     init() {
-        this.elements.transmitModeSelect.value = localStorage.getItem(TRANSMIT_MODE_KEY) || "voice";
+        this.client?.registerEvent(this.client.Event.TRANSMIT_MODE_CHANGED, (mode) => {
+            this.pttChrome = mode === this.client.voice.PTT;
+            this.elements.transmitModeSelect.value = this.pttChrome ? "ptt" : "voice";
+            this.#updateTransmitModeUi();
+        }, true);
 
         this.elements.transmitModeSelect.addEventListener("change", () => {
-            localStorage.setItem(TRANSMIT_MODE_KEY, this.#getTransmitMode());
-            this.#updateTransmitModeUi();
+            this.#syncTransmitModeToLib();
         });
 
         if (this.elements.activationMethodBtn) {
             this.elements.activationMethodBtn.addEventListener("click", () => {
-                const next = this.#getTransmitMode() === "ptt" ? "voice" : "ptt";
-                this.elements.transmitModeSelect.value = next;
-                localStorage.setItem(TRANSMIT_MODE_KEY, next);
-                this.#updateTransmitModeUi();
+                const next = this.pttChrome ? this.client.voice.VAD : this.client.voice.PTT;
+                this.client.voice.setTransmitMode(next);
             });
         }
 
@@ -54,7 +57,7 @@ export class PttController {
             this.elements.allowBackgroundPttCheckbox.addEventListener("change", () => {
                 this.allowBackgroundPtt = this.elements.allowBackgroundPttCheckbox.checked;
                 localStorage.setItem(ALLOW_BACKGROUND_PTT_KEY, this.allowBackgroundPtt ? "true" : "false");
-                Logger.log(`Background PTT ${this.allowBackgroundPtt ? "enabled" : "disabled"}.`);
+                appendUiChat(`Background PTT ${this.allowBackgroundPtt ? "enabled" : "disabled"}.`);
             });
         }
 
@@ -64,7 +67,7 @@ export class PttController {
 
         this.elements.clearPttBtn.addEventListener("click", () => {
             this.#savePttBinding(null);
-            Logger.log("Push-to-talk binding cleared.");
+            appendUiChat("Push-to-talk binding cleared.");
         });
 
         this.elements.fullscreenPttBtn.addEventListener("click", () => {
@@ -91,7 +94,7 @@ export class PttController {
                 return;
             }
 
-            if (!this.isPttMode() || !this.#bindingMatchesKeyboard(event) || event.repeat) return;
+            if (!this.pttChrome || !this.#bindingMatchesKeyboard(event) || event.repeat) return;
             if (this.#isEditableTarget(event.target)) return;
 
             event.preventDefault();
@@ -99,7 +102,7 @@ export class PttController {
         });
 
         window.addEventListener("keyup", (event) => {
-            if (!this.isPttMode() || !this.#bindingMatchesKeyboard(event)) return;
+            if (!this.pttChrome || !this.#bindingMatchesKeyboard(event)) return;
 
             event.preventDefault();
             this.#removePttSource(`keyboard:${this.pttBinding.code}`);
@@ -112,27 +115,27 @@ export class PttController {
                 return;
             }
 
-            if (!this.isPttMode() || !this.#bindingMatchesMouse(event)) return;
+            if (!this.pttChrome || !this.#bindingMatchesMouse(event)) return;
 
             event.preventDefault();
             this.#addPttSource(`mouse:${this.pttBinding.button}`);
         });
 
         window.addEventListener("mouseup", (event) => {
-            if (!this.isPttMode() || !this.#bindingMatchesMouse(event)) return;
+            if (!this.pttChrome || !this.#bindingMatchesMouse(event)) return;
 
             event.preventDefault();
             this.#removePttSource(`mouse:${this.pttBinding.button}`);
         });
 
         window.addEventListener("auxclick", (event) => {
-            if ((this.bindingCaptureActive || (this.isPttMode() && this.#bindingMatchesMouse(event))) && event.cancelable) {
+            if ((this.bindingCaptureActive || (this.pttChrome && this.#bindingMatchesMouse(event))) && event.cancelable) {
                 event.preventDefault();
             }
         });
 
         window.addEventListener("contextmenu", (event) => {
-            if ((this.bindingCaptureActive || (this.isPttMode() && this.#bindingMatchesMouse(event))) && event.cancelable) {
+            if ((this.bindingCaptureActive || (this.pttChrome && this.#bindingMatchesMouse(event))) && event.cancelable) {
                 event.preventDefault();
             }
         });
@@ -171,12 +174,12 @@ export class PttController {
         });
 
         window.addEventListener("gamepadconnected", (event) => {
-            Logger.log(`Controller connected: ${event.gamepad.id}`);
+            appendUiChat(`Controller connected: ${event.gamepad.id}`);
             this.#updatePttBindingLabel();
         });
 
         window.addEventListener("gamepaddisconnected", (event) => {
-            Logger.log(`Controller disconnected: ${event.gamepad.id}`);
+            appendUiChat(`Controller disconnected: ${event.gamepad.id}`);
             this.#updatePttBindingLabel();
         });
 
@@ -186,21 +189,17 @@ export class PttController {
         window.requestAnimationFrame(() => this.#pollGamepads());
     }
 
-    isPttMode() {
-        return this.#getTransmitMode() === "ptt";
-    }
-
     isPttActive() {
-        return !this.muted && this.pttSources.size > 0;
+        // Lib owns PTT gate; UI tracks sources and reports presses.
+        return this.pttSources.size > 0;
     }
 
     setMuted(value) {
         this.muted = value;
-
-        if (this.muted) {
+        // In PTT mode mute is ignored by the lib; still clear UI holds when muted for chrome.
+        if (this.muted && !this.pttChrome) {
             this.#clearPttSources();
         }
-
         this.#updatePttButtons();
     }
 
@@ -247,22 +246,42 @@ export class PttController {
     // State
     // ==================================================
 
-    #getTransmitMode() {
-        return this.elements.transmitModeSelect.value === "ptt" ? "ptt" : "voice";
+    #syncTransmitModeToLib() {
+        const voice = this.client?.voice;
+        if (!voice) {
+            return;
+        }
+        const mode = this.elements.transmitModeSelect.value === "ptt" ? voice.PTT : voice.VAD;
+        voice.setTransmitMode(mode);
+    }
+
+    #syncPttToLib() {
+        const voice = this.client?.voice;
+        if (!voice) {
+            return;
+        }
+        if (this.pttSources.size > 0) {
+            voice.audioOn();
+        } else {
+            voice.audioOff();
+        }
     }
 
     #addPttSource(sourceId) {
         this.pttSources.add(sourceId);
+        this.#syncPttToLib();
         this.#updatePttButtons();
     }
 
     #removePttSource(sourceId) {
         this.pttSources.delete(sourceId);
+        this.#syncPttToLib();
         this.#updatePttButtons();
     }
 
     #clearPttSources() {
         this.pttSources.clear();
+        this.#syncPttToLib();
         this.#updatePttButtons();
     }
 
@@ -279,6 +298,7 @@ export class PttController {
             this.pttSources.add(sourceId);
         }
 
+        this.#syncPttToLib();
         this.#updatePttButtons();
     }
 
@@ -302,7 +322,7 @@ export class PttController {
     }
 
     #updateTransmitModeUi() {
-        const pttMode = this.isPttMode();
+        const pttMode = this.pttChrome;
         if (this.elements.pttCard) {
             this.elements.pttCard.classList.toggle("dev-hidden", !pttMode);
         }
@@ -384,8 +404,11 @@ export class PttController {
         }
 
         if (binding.type === "gamepad") {
-            const connectedGamepad = getConnectedGamepad();
-            const buttonName = getGamepadButtonName(binding.buttonIndex, connectedGamepad ? connectedGamepad.id : "");
+            const connectedGamepad = this.client?.getConnectedGamepad?.();
+            const family = this.client?.getGamepadFamily?.(
+                connectedGamepad ? connectedGamepad.id : ""
+            ) || "generic";
+            const buttonName = gamepadButtonLabel(binding.buttonIndex, family);
             return SvgLang.string("pttBoundTo").replace("{binding}", `Controller ${buttonName}`);
         }
 
@@ -403,7 +426,7 @@ export class PttController {
     }
 
     async #requestFullscreenPtt() {
-        if (!this.isPttMode()) return;
+        if (!this.pttChrome) return;
 
         this.#setFullscreenPtt(true);
 
@@ -435,7 +458,7 @@ export class PttController {
     #capturePttBinding(binding) {
         this.#savePttBinding(binding);
         this.#setBindingCaptureState(false);
-        Logger.log(`Push-to-talk binding saved: ${this.#formatPttBinding(binding)}`);
+        appendUiChat(`Push-to-talk binding saved: ${this.#formatPttBinding(binding)}`);
     }
 
     #bindingMatchesKeyboard(event) {
@@ -460,7 +483,7 @@ export class PttController {
 
     #registerHoldButton(button, sourcePrefix) {
         button.addEventListener("pointerdown", (event) => {
-            if (!this.isPttMode()) return;
+            if (!this.pttChrome) return;
 
             event.preventDefault();
             const sourceId = `${sourcePrefix}:${event.pointerId}`;
@@ -497,7 +520,7 @@ export class PttController {
             }
         }
 
-        if (this.isPttMode() && this.pttBinding && this.pttBinding.type === "gamepad") {
+        if (this.pttChrome && this.pttBinding && this.pttBinding.type === "gamepad") {
             for (const gamepad of gamepads) {
                 if (!gamepad) continue;
 

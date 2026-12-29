@@ -31,7 +31,6 @@ export class SvgAudio {
         this.micGeneration = 0;
         this.muted = false;
         this.micActiveUntil = 0;
-        this.micIndicator = null;
         this.micTransmissionEnabled = false;
         this.isPttActive = () => true;
         this.getTransmitMode = () => "voice";
@@ -50,14 +49,35 @@ export class SvgAudio {
             canSelectOutput: false,
             degradedReason: ""
         };
+        /** Playback sink used when AudioContext.setSinkId is unavailable. */
+        this.audioElement = null;
     }
 
     getAudioContextCtor() {
         return window.AudioContext || window.webkitAudioContext || null;
     }
 
+    /**
+     * Worklets stay unbundled beside {@code svg.js} under {@code audio/*.js}.
+     * Resolve relative to the page URL so {@code server.context-path} / reverse-proxy
+     * prefixes (e.g. {@code /svg/}) work. {@code import.meta.url} is wrong inside the IIFE.
+     *
+     * @param {string} moduleName e.g. {@code microphone.js}
+     * @returns {string}
+     */
     resolveAudioModuleUrl(moduleName) {
-        return new URL(moduleName, import.meta.url).href;
+        const override = typeof globalThis !== "undefined" ? globalThis.SVG_AUDIO_BASE : null;
+        if (override) {
+            const root = String(override).endsWith("/") ? String(override) : `${override}/`;
+            if (typeof window !== "undefined" && window.location?.href) {
+                return new URL(moduleName, new URL(root, window.location.href)).href;
+            }
+            return `${root}${moduleName}`;
+        }
+        if (typeof window !== "undefined" && window.location?.href) {
+            return new URL(`audio/${moduleName}`, window.location.href).href;
+        }
+        return `audio/${moduleName}`;
     }
 
     async initAudio() {
@@ -67,8 +87,8 @@ export class SvgAudio {
             && typeof navigator.mediaDevices.getUserMedia === "function"
             && typeof navigator.mediaDevices.enumerateDevices === "function");
 
-        window.audioElement = document.createElement("audio");
-        this.audioRuntime.canSelectOutput = !!window.audioElement?.setSinkId;
+        this.audioElement = document.createElement("audio");
+        this.audioRuntime.canSelectOutput = !!this.audioElement?.setSinkId;
 
         if (!AudioContextCtor) {
             this.audioRuntime.degradedReason = "AudioContext is unavailable in this browser.";
@@ -121,10 +141,6 @@ export class SvgAudio {
         }
 
         return { ...this.audioRuntime };
-    }
-
-    setMicIndicator(el) {
-        this.micIndicator = el;
     }
 
     onMicData(handler) {
@@ -273,15 +289,8 @@ export class SvgAudio {
             }
         }
 
-        if (this.micIndicator) {
-            if (mode === "ptt") {
-                this.micIndicator.classList.toggle("active", !this.muted && pttActive);
-            } else {
-                if (speech && !this.muted) {
-                    this.micActiveUntil = now + SvgAudio.MIC_HOLD_MS;
-                }
-                this.micIndicator.classList.toggle("active", now < this.micActiveUntil);
-            }
+        if (mode !== "ptt" && speech && !this.muted) {
+            this.micActiveUntil = now + SvgAudio.MIC_HOLD_MS;
         }
 
         if (this.micTransmissionEnabled && this.shouldSendPacket(mode, speech, pttActive)) {
@@ -290,9 +299,10 @@ export class SvgAudio {
     }
 
     shouldSendPacket(mode, speech, pttActive) {
+        // PTT: UI reports presses only; mute is ignored. VAD: mute applies; PTT ignored.
+        if (mode === "ptt") return pttActive;
         if (this.muted) return false;
         if (mode === "voice") return speech;
-        if (mode === "ptt") return pttActive;
         return false;
     }
 
@@ -319,19 +329,15 @@ export class SvgAudio {
             this.microphoneStream.getTracks().forEach(t => t.stop());
             this.microphoneStream = null;
         }
+    }
 
-        if (this.micIndicator) {
-            this.micIndicator.classList.remove("active");
-        }
+    async switchMic(deviceId) {
+        this.stopMic();
+        await this.startMic(deviceId);
     }
 
     toggleMute() {
         this.muted = !this.muted;
-
-        if (this.muted && this.micIndicator) {
-            this.micIndicator.classList.remove("active");
-        }
-
         return this.muted;
     }
 
@@ -433,9 +439,9 @@ export class SvgAudio {
             Logger.log("AudioContext does not support setSinkId, falling back to audio element");
         }
 
-        if (window.audioElement?.setSinkId) {
+        if (this.audioElement?.setSinkId) {
             try {
-                await window.audioElement.setSinkId(deviceId);
+                await this.audioElement.setSinkId(deviceId);
                 Logger.log(`AudioElement output set to device ${deviceId}`);
                 return true;
             } catch {

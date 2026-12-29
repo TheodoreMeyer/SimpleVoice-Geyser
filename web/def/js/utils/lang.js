@@ -17,8 +17,6 @@
 //
 // Thank You!
 
-import {Logger} from "./logger.js";
-
 export class SvgLang {
     static #htmlTranslation = {
         "en": {
@@ -705,42 +703,30 @@ export class SvgLang {
     static #jsElementMap = new Map();
 
     /**
-     * Loads public branding / default language from the plugin.
+     * Copy branding fields from {@link SvgClient#config}.
+     * The library already sanitized values; this only applies them.
+     * @param {object} [config]
      */
-    static async loadWebConfig() {
-        try {
-            const url = new URL("svg-web-config.json", window.location.href);
-            const response = await fetch(url.href, { cache: "no-store" });
-            if (!response.ok) {
-                return;
-            }
-            const data = await response.json();
-            if (typeof data.defaultLanguage === "string" && data.defaultLanguage.trim()) {
-                SvgLang.serverDefaultLanguage = data.defaultLanguage.trim().toLowerCase().slice(0, 2);
-            }
-            if (typeof data.serverName === "string" && data.serverName.trim()) {
-                SvgLang.webBranding.serverName = data.serverName.trim();
-            }
-            if (typeof data.tagline === "string") {
-                SvgLang.webBranding.tagline = data.tagline.trim();
-            }
-            if (Number.isFinite(data.joinTimeoutSeconds)) {
-                SvgLang.webBranding.joinTimeoutSeconds = Math.max(
-                    1,
-                    Math.floor(Number(data.joinTimeoutSeconds))
-                );
-            }
-            if (typeof data.defaultTheme === "string") {
-                const theme = data.defaultTheme.trim().toLowerCase();
-                SvgLang.webBranding.defaultTheme =
-                    theme === "light" || theme === "dark" ? theme : "light";
-            }
-            if (typeof data.floodgateUsernamePrefix === "string") {
-                SvgLang.webBranding.floodgateUsernamePrefix = data.floodgateUsernamePrefix;
-            }
-            SvgLang.webBranding.authType = ["token", "both"].includes(data.authType) ? data.authType : "password";
-        } catch (error) {
-            Logger.debug("Web config fetch failed; using defaults.");
+    static applyFromConfig(config) {
+        if (!config || typeof config !== "object") {
+            return;
+        }
+        SvgLang.serverDefaultLanguage = config.defaultLanguage ?? null;
+        if (config.serverName) {
+            SvgLang.webBranding.serverName = config.serverName;
+        }
+        SvgLang.webBranding.tagline = config.tagline ?? "";
+        if (config.joinTimeoutSeconds != null) {
+            SvgLang.webBranding.joinTimeoutSeconds = config.joinTimeoutSeconds;
+        }
+        if (config.defaultTheme) {
+            SvgLang.webBranding.defaultTheme = config.defaultTheme;
+        }
+        if (config.floodgateUsernamePrefix != null) {
+            SvgLang.webBranding.floodgateUsernamePrefix = config.floodgateUsernamePrefix;
+        }
+        if (config.authType) {
+            SvgLang.webBranding.authType = config.authType;
         }
     }
 
@@ -821,7 +807,7 @@ export class SvgLang {
      */
     static changeLanguage(langCode, persist = true) {
         if (!SvgLang.availableLanguages.includes(langCode)) {
-            Logger.log(`Translation for country code ${langCode} unavailable... defaulting to English.`)
+            console.warn(`Translation for country code ${langCode} unavailable... defaulting to English.`)
             langCode = "en";
         }
         SvgLang.#currentLanguage = langCode;

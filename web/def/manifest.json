@@ -3,9 +3,9 @@
   "short_name": "Svg",
   "description": "SVC addon for the web",
   "version": "@@PROJECT_VERSION@@",
-  "start_url": "/",
+  "start_url": "./",
   "display": "standalone",
-  "background_image": "images/background.png",
+  "background_image": "images/v2/background.png",
   "author": "Theodore Meyer",
   "license": "MIT",
   "contributors": [

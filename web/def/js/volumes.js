@@ -1,15 +1,6 @@
 import {SvgLang} from "./utils/lang.js";
-import {
-    getPrefs,
-    getVolumeRows,
-    onVolumesChange,
-    setMaster,
-    setOther,
-    setPlayer
-} from "./audio/receive-volumes.js";
-import {mcHeadsUrl, SKIN_FALLBACK} from "./skin-url.js";
 
-const DEFAULT_AVATAR = SKIN_FALLBACK;
+const DEFAULT_AVATAR = "images/v2/mic.png";
 const AVATAR_SIZE = 48;
 
 /**
@@ -31,12 +22,14 @@ function formatAmplification(percent) {
 export class AdjustVolumesUI {
     /**
      * @param {{
+     *   client: import("./svg-api.js").SvgClient,
      *   root: HTMLElement,
      *   listEl: HTMLElement,
      *   searchInput: HTMLInputElement
      * }} els
      */
     constructor(els) {
+        this.client = els.client;
         this.root = els.root;
         this.listEl = els.listEl;
         this.searchInput = els.searchInput;
@@ -49,20 +42,22 @@ export class AdjustVolumesUI {
             this._search = String(this.searchInput.value || "").trim().toLowerCase();
             this.render();
         });
-        this._unsub = onVolumesChange(() => this.render());
+        this._onVolumes = () => this.render();
+        this.client.registerEvent(this.client.Event.VOLUMES_CHANGE, this._onVolumes, true);
         this.render();
     }
 
     destroy() {
-        if (this._unsub) {
-            this._unsub();
-            this._unsub = null;
+        if (this._onVolumes) {
+            this.client.unregisterEvent(this.client.Event.VOLUMES_CHANGE, this._onVolumes);
+            this._onVolumes = null;
         }
     }
 
     render() {
-        const prefs = getPrefs();
-        const rows = getVolumeRows().filter((row) => {
+        const voice = this.client.voice;
+        const prefs = voice.getPrefs();
+        const rows = voice.getVolumeRows().filter((row) => {
             if (row.kind !== "player") {
                 return false;
             }
@@ -89,9 +84,10 @@ export class AdjustVolumesUI {
 
     /**
      * @param {{ key: string, kind: string, uuid: string|null, name: string }} row
-     * @param {import("./audio/receive-volumes.js").VolumePrefs|ReturnType<typeof getPrefs>} prefs
+     * @param {*} prefs
      */
     #buildRow(row, prefs) {
+        const voice = this.client.voice;
         const entry = row.kind === "master"
             ? { percent: prefs.master, muted: false }
             : row.kind === "other"
@@ -111,7 +107,7 @@ export class AdjustVolumesUI {
         avatar.width = AVATAR_SIZE;
         avatar.height = AVATAR_SIZE;
         if (row.kind === "player" && row.uuid) {
-            avatar.src = mcHeadsUrl(row.uuid, "avatar", AVATAR_SIZE);
+            avatar.src = this.client.mcHeadsUrl(row.uuid, "avatar", AVATAR_SIZE) || DEFAULT_AVATAR;
             avatar.onerror = () => {
                 avatar.onerror = null;
                 avatar.src = DEFAULT_AVATAR;
@@ -168,11 +164,11 @@ export class AdjustVolumesUI {
             updateAmpLabel(value);
             const silent = { notify: false };
             if (row.kind === "master") {
-                setMaster(value, silent);
+                voice.setMaster(value, silent);
             } else if (row.kind === "other") {
-                setOther(value, false, silent);
+                voice.setOther(value, false, silent);
             } else {
-                setPlayer(row.uuid, value, false, silent);
+                voice.setPlayer(row.uuid, value, false, silent);
             }
         });
         bar.appendChild(slider);

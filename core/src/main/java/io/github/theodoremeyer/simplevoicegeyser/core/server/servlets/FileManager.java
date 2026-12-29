@@ -83,9 +83,9 @@ class FileManager {
      * Automatically extracts required web assets from the JAR
      * to the local file system on startup.
      *
-     * <p>Extracts the full {@code /web/} tree (HTML/CSS/JS/images) so ES-module
-     * imports like {@code js/utils/lang.js} are always present on disk — not only
-     * a partial whitelist. Locally modified files are still preserved via versioning.</p>
+     * <p>Extracts the full {@code /web/} tree (flattened default UI, {@code svg.js},
+     * worklets, CSS/images) so relative UI modules like {@code js/utils/lang.js}
+     * are present on disk. Locally modified files are still preserved via versioning.</p>
      */
     void extractAssets() {
 

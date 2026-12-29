@@ -6,8 +6,6 @@
  * resolve via the GeyserMC global API first.
  */
 
-export const SKIN_FALLBACK = "images/v2/mic.png";
-
 /** @type {Map<string, string>} */
 const bedrockUuidCache = new Map();
 
@@ -121,7 +119,7 @@ export async function resolveSkinIdentifier(name, uuid) {
 export function mcHeadsUrl(identifier, kind, size) {
     const key = String(identifier || "").trim();
     if (!key) {
-        return SKIN_FALLBACK;
+        return "";
     }
     const enc = encodeURIComponent(key);
     if (kind === "body") {

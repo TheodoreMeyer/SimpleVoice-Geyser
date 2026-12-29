@@ -1,16 +1,8 @@
 import {SvgLang} from "./utils/lang.js";
 import {bindPasswordReveal} from "./utils/password-reveal.js";
 import {setPlayerIdentityUuid} from "./player-identity.js";
-import {mcHeadsUrl, SKIN_FALLBACK} from "./skin-url.js";
-import {
-    getPlayerPercent,
-    isSpeaking,
-    onSpeakingChange,
-    onVolumesChange,
-    setPlayer
-} from "./audio/receive-volumes.js";
 
-const DEFAULT_AVATAR = SKIN_FALLBACK;
+const DEFAULT_AVATAR = "images/v2/mic.png";
 
 /**
  * Format amplification like SVC Java: 100% → "0%", 105% → "+5%", 80% → "-20%".
@@ -48,10 +40,12 @@ export class GroupsUI {
      *   createGroup: (name: string, password: string, type?: string) => void,
      *   openGroupMenu: () => void,
      *   openGroupsList: () => void,
-     *   openPasswordScreen: () => void
+     *   openPasswordScreen: () => void,
+     *   client: import("./svg-api.js").SvgClient
      * }} options
      */
     constructor(options) {
+        this.client = options.client;
         this.listEl = options.listEl;
         this.openCurrentBtn = options.openCurrentBtn || null;
         this.passwordInput = options.passwordInput;
@@ -90,12 +84,14 @@ export class GroupsUI {
     }
 
     init() {
-        this._unsubSpeaking = onSpeakingChange(() => this.#refreshSpeakingUi());
-        this._unsubVolumes = onVolumesChange(() => {
+        this._onSpeaking = () => this.#refreshSpeakingUi();
+        this._onVolumes = () => {
             // Re-render mute badges / slider values without dropping hover focus awkwardly:
             // only refresh badges if the menu is mounted.
             this.#refreshVolumeUi();
-        });
+        };
+        this.client.registerEvent(this.client.Event.SPEAKING_CHANGE, this._onSpeaking, true);
+        this.client.registerEvent(this.client.Event.VOLUMES_CHANGE, this._onVolumes, true);
         this.leaveBtn?.addEventListener("click", () => {
             this._pendingOpen = null;
             this.leaveGroup();
@@ -459,9 +455,8 @@ export class GroupsUI {
         avatar.alt = "";
         avatar.width = 32;
         avatar.height = 32;
-        avatar.src = member.uuid
-            ? mcHeadsUrl(member.uuid, "avatar", 32)
-            : DEFAULT_AVATAR;
+        avatar.src = (member.uuid && this.client.mcHeadsUrl(member.uuid, "avatar", 32))
+            || DEFAULT_AVATAR;
         avatar.onerror = () => {
             avatar.onerror = null;
             avatar.src = DEFAULT_AVATAR;
@@ -504,7 +499,7 @@ export class GroupsUI {
 
         const ampLabel = document.createElement("span");
         ampLabel.className = "mcTextStyle1 svcMemberVolumeAmp";
-        const percent = getPlayerPercent(uuid);
+        const percent = this.client.voice.getPlayerPercent(uuid);
         const updateAmp = (p) => {
             const prefix = SvgLang.string("volumeAmplificationPrefix") || "Amplification: ";
             ampLabel.textContent = `${prefix}${formatAmplification(p)}`;
@@ -522,7 +517,7 @@ export class GroupsUI {
             const value = Number(slider.value) || 0;
             updateAmp(value);
             // SVC-style mute: 0% only — clear muted flag and persist locally.
-            setPlayer(uuid, value, false, { notify: true });
+            this.client.voice.setPlayer(uuid, value, false, { notify: true });
         });
         // Keep hover panel open while dragging.
         slider.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -540,14 +535,14 @@ export class GroupsUI {
     #applyMemberUiState(row, uuid, self) {
         const avatar = row.querySelector(".svcMemberAvatar");
         if (avatar) {
-            avatar.classList.toggle("svcMemberSpeaking", !!(uuid && isSpeaking(uuid)));
+            avatar.classList.toggle("svcMemberSpeaking", !!(uuid && this.client.voice.isSpeaking(uuid)));
         }
-        const muted = !self && !!uuid && getPlayerPercent(uuid) <= 0;
+        const muted = !self && !!uuid && this.client.voice.getPlayerPercent(uuid) <= 0;
         row.classList.toggle("svcMemberMuted", muted);
         const slider = row.querySelector(".svcMemberVolumeSlider");
         const amp = row.querySelector(".svcMemberVolumeAmp");
         if (slider instanceof HTMLInputElement && uuid) {
-            const percent = getPlayerPercent(uuid);
+            const percent = this.client.voice.getPlayerPercent(uuid);
             if (document.activeElement !== slider) {
                 slider.value = String(percent);
             }
@@ -566,7 +561,7 @@ export class GroupsUI {
             const uuid = row.getAttribute("data-member-uuid");
             const avatar = row.querySelector(".svcMemberAvatar");
             if (avatar) {
-                avatar.classList.toggle("svcMemberSpeaking", !!(uuid && isSpeaking(uuid)));
+                avatar.classList.toggle("svcMemberSpeaking", !!(uuid && this.client.voice.isSpeaking(uuid)));
             }
         }
     }

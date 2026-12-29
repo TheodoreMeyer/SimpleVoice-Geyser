@@ -1,9 +1,8 @@
 import {hidePlayerIdentity, initPlayerIdentity} from "./player-identity.js";
-import {setFloodgateUsernamePrefix} from "./skin-url.js";
+import {Event} from "./svg-api.js";
 import {initTheme} from "./theme.js";
 import {SvgBuilder} from "./utils/builder.js";
 import {SvgLang} from "./utils/lang.js";
-import {SvgWebSocket} from "./websocket.js";
 
 // Safety net if the inline cleaner in index.html did not run
 try {
@@ -17,10 +16,12 @@ try {
     // ignore
 }
 
-await SvgLang.loadWebConfig();
-setFloodgateUsernamePrefix(SvgLang.webBranding.floodgateUsernamePrefix);
-if (SvgLang.webBranding.authType !== "password") {
-    const tokenOnly = SvgLang.webBranding.authType === "token";
+const client = SvgBuilder.fromDocument().build();
+await client.load(window.location);
+SvgLang.applyFromConfig(client.config);
+
+if (client.config.authType !== "password") {
+    const tokenOnly = client.config.authType === "token";
     const secretLabel = document.querySelector('label[for="password"]');
     const secretInput = document.getElementById("password");
     const usernameField = document.getElementById("username");
@@ -32,7 +33,7 @@ if (SvgLang.webBranding.authType !== "password") {
         usernameField?.removeAttribute("required");
         usernameField?.closest(".joinField")?.setAttribute("hidden", "");
     }
-    const saved = SvgWebSocket.savedLogin();
+    const saved = client.getSavedLogin();
     if (saved?.username && usernameField) {
         usernameField.value = saved.username;
     }
@@ -40,47 +41,12 @@ if (SvgLang.webBranding.authType !== "password") {
 SvgLang.detectLanguage();
 SvgLang.applyBranding();
 initTheme(SvgLang.webBranding);
-initPlayerIdentity();
-
-const client = SvgBuilder.fromDocument().build();
-
-await client.start();
+initPlayerIdentity(client);
 
 const ALERT_AUTO_DISMISS_MS = 60_000;
 const alertOverlay = document.getElementById("alertOverlay");
 const alertMessage = document.getElementById("alertMessage");
 let alertDismissTimer = null;
-
-const pendingJoinSecondsEl = document.getElementById("pendingJoinSeconds");
-let pendingJoinCountdownTimer = null;
-
-function stopPendingJoinCountdown() {
-    if (pendingJoinCountdownTimer !== null) {
-        clearInterval(pendingJoinCountdownTimer);
-        pendingJoinCountdownTimer = null;
-    }
-    document.body.classList.remove("pending-minecraft-join");
-}
-
-function startPendingJoinCountdown(joinTimeoutSeconds) {
-    stopPendingJoinCountdown();
-    document.body.classList.add("pending-minecraft-join");
-    let remaining = Number.isFinite(joinTimeoutSeconds)
-        ? Math.max(1, Math.floor(joinTimeoutSeconds))
-        : (SvgLang.webBranding.joinTimeoutSeconds || 60);
-    if (pendingJoinSecondsEl) {
-        pendingJoinSecondsEl.textContent = String(remaining);
-    }
-    pendingJoinCountdownTimer = setInterval(() => {
-        remaining -= 1;
-        if (pendingJoinSecondsEl) {
-            pendingJoinSecondsEl.textContent = String(Math.max(0, remaining));
-        }
-        if (remaining <= 0) {
-            stopPendingJoinCountdown();
-        }
-    }, 1000);
-}
 
 function hideAlertOverlay() {
     if (alertDismissTimer !== null) {
@@ -115,38 +81,36 @@ document.getElementById("chatInput").addEventListener("keydown", (event) => {
     }
 });
 
-// Detect connection state to show appropriate section.
-// Must persist across connect() — connect() clears non-persistent listeners.
-client.webSocketController.addEventListener("statusChange", (status) => {
-    if (status.waitingForMinecraft) {
-        startPendingJoinCountdown(status.joinTimeoutSeconds);
-        return;
-    }
+const DISCONNECT_ALERTS = {
+    outdated: () => SvgLang.string("alertOutdatedClient"),
+    fatal: (detail) => detail || SvgLang.string("alertFatalDisconnect"),
+    server_shutdown: (detail) => `${SvgLang.string("alertServerShutdownPrefix")} ${detail || ""}`.trim(),
+    timeout: (detail) => detail || SvgLang.string("alertJoinWaitExpired"),
+    no_reconnect: () => SvgLang.string("alertNotReconnecting")
+};
 
-    if (status.connected) {
-        stopPendingJoinCountdown();
-        document.body.classList.add("connected");
-        // Disable join credentials so browsers stop treating chat as a password/username field.
-        const username = document.getElementById("username");
-        const password = document.getElementById("password");
-        if (username) {
-            username.disabled = true;
-            username.autocomplete = "off";
-        }
-        if (password) {
-            password.disabled = true;
-            password.autocomplete = "off";
-        }
-        const chatInput = document.getElementById("chatInput");
-        if (chatInput && chatInput.value === (username?.value || "")) {
-            chatInput.value = "";
-        }
-        return;
+client.registerEvent(Event.CLIENT_CONNECTED, () => {
+    document.body.classList.add("connected");
+    // Disable join credentials so browsers stop treating chat as a password/username field.
+    const username = document.getElementById("username");
+    const password = document.getElementById("password");
+    if (username) {
+        username.disabled = true;
+        username.autocomplete = "off";
     }
+    if (password) {
+        password.disabled = true;
+        password.autocomplete = "off";
+    }
+    const chatInput = document.getElementById("chatInput");
+    if (chatInput && chatInput.value === (username?.value || "")) {
+        chatInput.value = "";
+    }
+}, true);
 
+client.registerEvent(Event.CLIENT_DISCONNECTED, (status) => {
     document.body.classList.remove("connected");
     hidePlayerIdentity();
-    stopPendingJoinCountdown();
     const username = document.getElementById("username");
     const password = document.getElementById("password");
     if (username) {
@@ -158,39 +122,20 @@ client.webSocketController.addEventListener("statusChange", (status) => {
         password.autocomplete = "current-password";
     }
 
-    if (status.code === SvgWebSocket.DisconnectPolicy.OUTDATED || status.reason === "update_required") {
-        showAlertOverlay(SvgLang.string("alertOutdatedClient"));
-        return;
-    }
-
-    if (SvgWebSocket.DisconnectPolicy.FATAL.has(status.code) || status.reason === "fatal") {
-        showAlertOverlay(SvgLang.string("alertFatalDisconnect"));
-        return;
-    }
-
-    if (status.code === SvgWebSocket.DisconnectPolicy.SERVER_SHUTDOWN) {
-        showAlertOverlay(`${SvgLang.string("alertServerShutdownPrefix")} ${status.reason}`);
-        return;
-    }
-
-    if (status.code === SvgWebSocket.DisconnectPolicy.TIMEOUT
-        || status.reason === "join_wait_expired") {
-        showAlertOverlay(SvgLang.string("alertJoinWaitExpired"));
-        return;
-    }
-
-    if (SvgWebSocket.DisconnectPolicy.NO_RECONNECT.has(status.code)) {
-        showAlertOverlay(SvgLang.string("alertNotReconnecting"));
+    const buildAlert = DISCONNECT_ALERTS[status?.disconnectType];
+    if (buildAlert) {
+        showAlertOverlay(buildAlert(status?.disconnectDetail));
     }
 }, true);
 
-client.webSocketController.addEventListener("message", (data) => {
-    if (data.type === "json" && (data.packetType === "error" || data.fatalAuthError === true)) {
-        const prefix = data.packetType || "Info";
-        const detail = data.msg || SvgLang.string("alertUnparseable");
-        showAlertOverlay(`${prefix}: ${detail}`);
+client.registerEvent(Event.LOG, (entry) => {
+    const message = entry?.message || String(entry || "");
+    if (message) {
+        console.info(message);
     }
 }, true);
+
+await client.start();
 
 // Language Changer
 const langBtn = document.getElementById("langBtn");

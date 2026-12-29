@@ -1,4 +1,8 @@
-export const GAMEPAD_BUTTON_NAMES = {
+/**
+ * Default-UI gamepad button labels. Index + family come from the library.
+ */
+
+const GAMEPAD_BUTTON_NAMES = {
     generic: [
         "Face Bottom (A / Cross / B)",
         "Face Right (B / Circle / A)",
@@ -81,20 +85,12 @@ export const GAMEPAD_BUTTON_NAMES = {
     ]
 };
 
-export function detectGamepadFamily(gamepadId = "") {
-    const id = gamepadId.toLowerCase();
-    if (id.includes("xbox") || id.includes("xinput")) return "xbox";
-    if (id.includes("playstation") || id.includes("dualshock") || id.includes("dualsense") || id.includes("wireless controller")) return "playstation";
-    if (id.includes("nintendo") || id.includes("switch") || id.includes("joy-con")) return "nintendo";
-    return "generic";
-}
-
-export function getGamepadButtonName(buttonIndex, gamepadId = "") {
-    const family = detectGamepadFamily(gamepadId);
-    return GAMEPAD_BUTTON_NAMES[family][buttonIndex] || GAMEPAD_BUTTON_NAMES.generic[buttonIndex] || `Button ${buttonIndex}`;
-}
-
-export function getConnectedGamepad() {
-    const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
-    return Array.from(gamepads).find(Boolean) || null;
+/**
+ * @param {number} buttonIndex
+ * @param {string} [family]
+ * @returns {string}
+ */
+export function gamepadButtonLabel(buttonIndex, family = "generic") {
+    const names = GAMEPAD_BUTTON_NAMES[family] || GAMEPAD_BUTTON_NAMES.generic;
+    return names[buttonIndex] || GAMEPAD_BUTTON_NAMES.generic[buttonIndex] || `Button ${buttonIndex}`;
 }
