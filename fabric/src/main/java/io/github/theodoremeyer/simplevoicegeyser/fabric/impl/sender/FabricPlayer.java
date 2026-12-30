@@ -7,15 +7,47 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.UUID;
+import java.util.Base64;
+import java.util.concurrent.atomic.AtomicReference;
+import java.nio.charset.StandardCharsets;
+import org.json.JSONObject;
 
 public class FabricPlayer extends SvgPlayer {
 
     private final ServerPlayer player;
+    private final AtomicReference<PositionSnapshot> cachedPosition = new AtomicReference<>();
+
+    public void refreshPosition() {
+        cachedPosition.set(new PositionSnapshot(player.level().dimension().toString(), player.getX(), player.getY(), player.getZ()));
+    }
+
+    @Override
+    public PositionSnapshot getCachedPosition() {
+        return cachedPosition.get();
+    }
 
     public boolean isOnline = true;
 
     public FabricPlayer(ServerPlayer player) {
         this.player = player;
+    }
+
+    public void refreshSkin() {
+        String url = null;
+        try {
+            var properties = player.getGameProfile().properties().get("textures");
+            if (!properties.isEmpty()) {
+                String encoded = properties.iterator().next().value();
+                JSONObject data = new JSONObject(new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8));
+                JSONObject textures = data.optJSONObject("textures");
+                JSONObject skin = textures == null ? null : textures.optJSONObject("SKIN");
+                if (skin != null) {
+                    url = skin.optString("url", null);
+                }
+            }
+        } catch (IllegalArgumentException | org.json.JSONException ignored) {
+        }
+        updateSkin(url);
     }
 
     @Override

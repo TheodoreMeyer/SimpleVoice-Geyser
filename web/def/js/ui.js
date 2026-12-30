@@ -5,6 +5,7 @@ import {bindPasswordReveal} from "./utils/password-reveal.js";
 import {PttController} from "./ptt.js";
 import {AdjustVolumesUI} from "./volumes.js";
 import {GroupsUI} from "./groups.js";
+import {SpeakersUI} from "./speakers.js";
 import {ScreenRouter} from "./screens.js";
 import {hidePlayerIdentity, showPlayerIdentity} from "./player-identity.js";
 import {setPopoutHandoffProvider} from "./theme.js";
@@ -56,6 +57,8 @@ export class SvgUI {
         this._joined = false;
         this._waitingForMinecraft = false;
         this._pendingJoinCountdownTimer = null;
+        this.speakersUI = new SpeakersUI(this.client);
+        this.groupSpeakersUI = new SpeakersUI(this.client, "svcGroupSpeakers", "svcGroupSpeakersList");
     }
 
     setSelectUnavailable(select, label) {

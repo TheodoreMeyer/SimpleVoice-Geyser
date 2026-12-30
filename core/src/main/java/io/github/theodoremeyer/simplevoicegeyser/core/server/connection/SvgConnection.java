@@ -15,6 +15,7 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.util.UUID;
+import java.util.Map;
 
 /**
  * Represents a single active websocket + voice connection.
@@ -32,6 +33,15 @@ public final class SvgConnection {
     private final ClientIdentity clientIdentity;
     private volatile boolean authenticated;
     private volatile boolean closed;
+    private Map<UUID, Boolean> nearbySnapshot;
+
+    public Map<UUID, Boolean> getNearbySnapshot() {
+        return nearbySnapshot;
+    }
+
+    public void setNearbySnapshot(Map<UUID, Boolean> snapshot) {
+        nearbySnapshot = snapshot;
+    }
 
     /**
      * Create a Connection

@@ -2,9 +2,11 @@ package io.github.theodoremeyer.simplevoicegeyser.fabric.impl;
 
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 import io.github.theodoremeyer.simplevoicegeyser.core.server.packets.ChatBroadcaster;
+import io.github.theodoremeyer.simplevoicegeyser.core.server.packets.VoicePlayersBroadcaster;
 import io.github.theodoremeyer.simplevoicegeyser.fabric.impl.sender.FabricPlayer;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -17,6 +19,20 @@ public class SvgListener {
     }
 
     public void register() {
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (server.getTickCount() % 20 != 0) {
+                return;
+            }
+            for (var player : SvgCore.getPlayerManager().getAllPlayers()) {
+                if (player instanceof FabricPlayer fabricPlayer) {
+                    fabricPlayer.refreshPosition();
+                    if (server.getTickCount() % 100 == 0) fabricPlayer.refreshSkin();
+                }
+            }
+            for (var player : SvgCore.getPlayerManager().getAllPlayers()) {
+                VoicePlayersBroadcaster.refreshNearby(player);
+            }
+        });
 
         // JOIN
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
@@ -24,6 +40,8 @@ public class SvgListener {
             ServerPlayer player = handler.player;
 
             FabricPlayer fabricPlayer = new FabricPlayer(player);
+            fabricPlayer.refreshPosition();
+            fabricPlayer.refreshSkin();
             SvgCore.getPlayerManager().addPlayer(fabricPlayer);
             SvgCore.getJoinMessageHandler().sendJoinMessage(fabricPlayer)
                     .exceptionally(throwable -> {

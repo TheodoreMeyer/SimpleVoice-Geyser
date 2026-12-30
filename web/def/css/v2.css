@@ -1205,7 +1205,7 @@ body.connected .mainContainer {
     top: 50%;
     transform: translateY(-50%);
     z-index: 2;
-    max-width: 42%;
+    right: 62%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1904,9 +1904,33 @@ body:not(.connected) .joinSec .passwordFieldRow .mcTextboxStyle {
     border: 2px solid transparent;
 }
 .svcMemberAvatar.svcMemberSpeaking {
-    border-color: #ffffff;
-    box-shadow: 0 0 0 1px #ffffff;
+    border-color: #65d765;
+    box-shadow: 0 0 0 1px #65d765;
 }
+
+.skinHead {
+    position: relative;
+    display: inline-block;
+    overflow: hidden;
+    flex-shrink: 0;
+    image-rendering: pixelated;
+}
+.skinHead img {
+    position: absolute;
+    max-width: none;
+    image-rendering: pixelated;
+}
+.skinHead img[hidden] { display: none; }
+.skinHeadFallback { width: 100%; height: 100%; inset: 0; }
+.skinHeadFace, .skinHeadOverlay { width: 800%; height: auto; top: -100%; }
+.skinHeadFace { left: -100%; }
+.skinHeadOverlay { left: -500%; }
+.svcSpeakers { margin-top: 12px; max-width: 100%; min-width: 0; }
+.svcSpeakers h3 { margin: 0 0 6px; }
+.svcSpeakers ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.svcSpeakers li { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; padding: 4px 6px; background: #333; border: 1px solid #777; color: #fff; box-sizing: border-box; overflow-wrap: anywhere; }
+.svcSpeakers li.svcSpeakerSpeaking { border-color: #65d765; box-shadow: inset 0 0 0 1px #65d765; }
+.svcSpeakerHead { width: 28px; height: 28px; }
 .svcMemberMuteBadge {
     display: none;
     position: absolute;

@@ -13,6 +13,8 @@ let prefs = loadPrefs();
 
 /** @type {Map<string, string>} uuid -> name from server roster */
 const rosterNames = new Map();
+const rosterSkins = new Map();
+const rosterNearby = new Set();
 
 /** @type {Map<string, string>} uuid -> name from recently heard frames (fallback label) */
 const heardNames = new Map();
@@ -303,6 +305,8 @@ export function setOtherMuted(muted) {
  */
 export function setRoster(players) {
     rosterNames.clear();
+    rosterSkins.clear();
+    rosterNearby.clear();
     if (!Array.isArray(players)) {
         notifyUiOnly();
         return;
@@ -314,12 +318,26 @@ export function setRoster(players) {
         }
         const name = String(p?.name || "").trim();
         rosterNames.set(uuid, name || shortLabel(uuid));
+        if (p?.nearby === true) rosterNearby.add(uuid);
+        if (typeof p?.skin === "string" && /^[0-9a-f]{1,64}$/i.test(p.skin)) {
+            rosterSkins.set(uuid, p.skin.toLowerCase());
+        }
         // Upgrade any heard-only placeholder once the real name arrives.
         if (name && (!heardNames.has(uuid) || isPlaceholderName(heardNames.get(uuid), uuid))) {
             heardNames.set(uuid, name);
         }
     }
     notifyUiOnly();
+}
+
+export function clearVoicePlayers() {
+    rosterNames.clear();
+    rosterSkins.clear();
+    rosterNearby.clear();
+    heardNames.clear();
+    speakingUntil.clear();
+    notifyUiOnly();
+    notifySpeakingListeners();
 }
 
 /**
@@ -423,7 +441,7 @@ export function getVolumeRows() {
     const seen = new Set();
     for (const uuid of rosterNames.keys()) {
         seen.add(uuid);
-        players.push({ key: uuid, kind: "player", uuid, name: resolveName(uuid) });
+        players.push({ key: uuid, kind: "player", uuid, name: resolveName(uuid), skin: rosterSkins.get(uuid) || null, nearby: rosterNearby.has(uuid) });
     }
     for (const uuid of heardNames.keys()) {
         if (seen.has(uuid)) {

@@ -65,6 +65,8 @@ export const Event = Object.freeze({
     MESSAGE: "message",
     /** Voice-player roster. Payload: {@link VoicePlayersPayload} */
     VOICE_PLAYERS: "voicePlayers",
+    SELF_SKIN: "selfSkin",
+    LOCAL_SPEAKING_CHANGE: "localSpeakingChange",
     /** Group list / membership. Payload: {@link GroupsPayload} */
     GROUPS: "groups",
     /** Fired when the voice session ends (leave / kick / close). Payload: {@link LeaveVcPayload} */
