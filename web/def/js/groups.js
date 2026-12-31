@@ -1,8 +1,7 @@
 import {SvgLang} from "./utils/lang.js";
+import {createSkinHead} from "./skin-head.js";
 import {bindPasswordReveal} from "./utils/password-reveal.js";
 import {setPlayerIdentityUuid} from "./player-identity.js";
-
-const DEFAULT_AVATAR = "images/v2/mic.png";
 
 /**
  * Format amplification like SVC Java: 100% → "0%", 105% → "+5%", 80% → "-20%".
@@ -81,6 +80,7 @@ export class GroupsUI {
         this._unsubSpeaking = null;
         /** @type {(() => void)|null} */
         this._unsubVolumes = null;
+        this.localSpeaking = false;
     }
 
     init() {
@@ -91,6 +91,10 @@ export class GroupsUI {
             this.#refreshVolumeUi();
         };
         this.client.registerEvent(this.client.Event.SPEAKING_CHANGE, this._onSpeaking, true);
+        this.client.registerEvent(this.client.Event.LOCAL_SPEAKING_CHANGE, (speaking) => {
+            this.localSpeaking = speaking;
+            this.#refreshSpeakingUi();
+        }, true);
         this.client.registerEvent(this.client.Event.VOLUMES_CHANGE, this._onVolumes, true);
         this.leaveBtn?.addEventListener("click", () => {
             this._pendingOpen = null;
@@ -450,17 +454,7 @@ export class GroupsUI {
         const avatarWrap = document.createElement("span");
         avatarWrap.className = "svcMemberAvatarWrap";
 
-        const avatar = document.createElement("img");
-        avatar.className = "svcMemberAvatar";
-        avatar.alt = "";
-        avatar.width = 32;
-        avatar.height = 32;
-        avatar.src = (member.uuid && this.client.mcHeadsUrl(member.uuid, "avatar", 32))
-            || DEFAULT_AVATAR;
-        avatar.onerror = () => {
-            avatar.onerror = null;
-            avatar.src = DEFAULT_AVATAR;
-        };
+        const avatar = createSkinHead(member.skin, "svcMemberAvatar");
         avatarWrap.appendChild(avatar);
 
         const muteBadge = document.createElement("span");
@@ -535,7 +529,7 @@ export class GroupsUI {
     #applyMemberUiState(row, uuid, self) {
         const avatar = row.querySelector(".svcMemberAvatar");
         if (avatar) {
-            avatar.classList.toggle("svcMemberSpeaking", !!(uuid && this.client.voice.isSpeaking(uuid)));
+            avatar.classList.toggle("svcMemberSpeaking", self ? this.localSpeaking : !!(uuid && this.client.voice.isSpeaking(uuid)));
         }
         const muted = !self && !!uuid && this.client.voice.getPlayerPercent(uuid) <= 0;
         row.classList.toggle("svcMemberMuted", muted);
@@ -561,7 +555,8 @@ export class GroupsUI {
             const uuid = row.getAttribute("data-member-uuid");
             const avatar = row.querySelector(".svcMemberAvatar");
             if (avatar) {
-                avatar.classList.toggle("svcMemberSpeaking", !!(uuid && this.client.voice.isSpeaking(uuid)));
+                const self = row.classList.contains("svcMemberSelf");
+                avatar.classList.toggle("svcMemberSpeaking", self ? this.localSpeaking : !!(uuid && this.client.voice.isSpeaking(uuid)));
             }
         }
     }

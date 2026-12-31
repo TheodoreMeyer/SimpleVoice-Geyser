@@ -4,7 +4,7 @@ import {
     getAudioDecompileStats,
     warmupAudioDecompiler
 } from "./audio/AudioByteDecompiler.js";
-import {applyUserGain, noteHeard, setRoster} from "./audio/receive-volumes.js";
+import {applyUserGain, clearVoicePlayers, noteHeard, setRoster} from "./audio/receive-volumes.js";
 import {Logger} from "./utils/logger.js";
 import {BUILD_ID, PROJECT_VERSION} from "./build-info.js";
 import {
@@ -58,6 +58,7 @@ export class SvgWebSocket {
         statusChange: [],
         message: [],
         voicePlayers: [],
+        selfSkin: [],
         groups: []
     };
 
@@ -313,6 +314,8 @@ export class SvgWebSocket {
                     }
 
                     if (packetType === "status" && isBackendTransferStatus(msg)) {
+                        clearVoicePlayers();
+                        this.#runEventListeners("selfSkin", null);
                         this.micFormatAcknowledged = false;
                         this.audioController.setMicTransmissionEnabled(false);
                         this.#destroyMicEncoder();
@@ -326,6 +329,9 @@ export class SvgWebSocket {
                     if (packetType === "voice_players") {
                         setRoster(data.players);
                         this.#runEventListeners("voicePlayers", data.players);
+                        const skin = typeof data.selfSkin === "string" && /^[0-9a-f]{1,64}$/i.test(data.selfSkin)
+                            ? data.selfSkin.toLowerCase() : null;
+                        this.#runEventListeners("selfSkin", skin);
                     }
 
                     if (packetType === "groups") {
@@ -393,6 +399,8 @@ export class SvgWebSocket {
 
         this.ws.onclose = (event) => {
             if (this.ws && this.ws !== socket) return;
+            clearVoicePlayers();
+            this.#runEventListeners("selfSkin", null);
             const code = event.code;
             const reason = event.reason || "";
 

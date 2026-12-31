@@ -282,7 +282,7 @@ may be shown locally by the sender; peer clients receive the game mirror.
 {% dropdownEnd %}
 
 {% dropdownStart voice_players %} **Direction:** Server → Client  
-**Description:** Personalized online player roster, refreshed when players join or leave.
+**Description:** Personalized online player roster, refreshed on roster, skin, or proximity changes.
 
 **Structure**
 ```json
@@ -291,21 +291,41 @@ may be shown locally by the sender; peer clients receive the game mirror.
   "players": [
     {
       "uuid": "00000000-0000-0000-0000-000000000001",
-      "name": "Alex"
+      "name": "Alex",
+      "skin": "a1b2c3d4",
+      "nearby": true
     }
-  ]
+  ],
+  "selfSkin": "e5f6a7b8"
 }
 ```
 
 **Fields**
 
-| Field            | Type   | Required | Meaning                                            |
-|------------------|--------|----------|----------------------------------------------------|
-| `type`           | string | Yes      | `voice_players`.                                   |
-| `players`        | array  | Yes      | Online players excluding the recipient's own UUID. |
-| `players[]`      | object | Yes      | One online player entry.                           |
-| `players[].uuid` | string | Yes      | Player UUID.                                       |
-| `players[].name` | string | Yes      | Player name.                                       |
+| Field              | Type    | Required | Meaning                                              |
+|--------------------|---------|----------|------------------------------------------------------|
+| `type`             | string  | Yes      | `voice_players`.                                     |
+| `players`          | array   | Yes      | Online players excluding the recipient's own UUID.   |
+| `players[]`        | object  | Yes      | One online player entry.                             |
+| `players[].uuid`   | string  | Yes      | Player UUID.                                         |
+| `players[].name`   | string  | Yes      | Player name.                                         |
+| `players[].skin`   | string  | No       | Player's skin texture ID, when available.            |
+| `players[].nearby` | boolean | No       | Recipient-specific proximity estimate, when known.    |
+| `selfSkin`         | string  | No       | Recipient's skin texture ID, when available.         |
+
+**Behavior:** Each packet replaces the previous roster and its skin and proximity metadata. An omitted `skin` or
+`selfSkin` means the texture is unavailable; clear the previous texture and use a fallback. An omitted `nearby`
+means proximity is unknown, not false. Existing clients can ignore these optional fields.
+
+`nearby` is true only when the player is connected to voice chat, is in the same world, and is within the server's
+default voice chat distance of the recipient. False means one or more of these conditions is not met. This is an
+estimate, not an audibility or speaking indicator: groups, whispering, or other plugins can affect who is heard.
+The server periodically checks proximity and sends an updated snapshot when it changes. Skin metadata can become
+available or change after connection; the server sends updated roster and group snapshots when it changes.
+
+Skin values are texture IDs, not player names, UUIDs, or URLs. Clients should accept only 1–64 hexadecimal characters,
+then construct `https://textures.minecraft.net/texture/<skin>` using that fixed host. Use a fallback for missing,
+invalid, or failed textures. Requests to the texture host disclose the client's IP address to that host.
 
 {% dropdownEnd %}
 
@@ -328,6 +348,7 @@ may be shown locally by the sender; peer clients receive the game mirror.
     {
       "uuid": "00000000-0000-0000-0000-000000000001",
       "name": "Alex",
+      "skin": "a1b2c3d4",
       "self": true
     }
   ],
@@ -351,9 +372,13 @@ may be shown locally by the sender; peer clients receive the game mirror.
 | `members[]`            | object         | Yes      | One member of the current group.                                                     |
 | `members[].uuid`       | string         | Yes      | Member UUID.                                                                         |
 | `members[].name`       | string         | Yes      | Member name.                                                                         |
+| `members[].skin`       | string         | No       | Member's skin texture ID, when available; same format as `players[].skin`.           |
 | `members[].self`       | boolean        | Yes      | True when this entry is the recipient.                                               |
 | `currentType`          | string or null | Yes      | Current group's type (`OPEN`, `NORMAL`, `ISOLATED`), or null with no current group.  |
 | `currentHasPassword`   | boolean        | Yes      | Whether the current group requires a password; false when there is no current group. |
+
+Each `groups` packet replaces the previous membership and skin metadata. An omitted member `skin` clears any previous
+texture for that member; use the same validation and fallback behavior described for `voice_players`.
 
 {% dropdownEnd %}
 

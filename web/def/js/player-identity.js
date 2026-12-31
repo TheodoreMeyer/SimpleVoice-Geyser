@@ -4,6 +4,7 @@
  */
 
 import { SvgLang } from "./utils/lang.js";
+import { setSkinHead } from "./skin-head.js";
 const VIEW_KEY = "svg.ui.skinView";
 const SKIN_FALLBACK = "images/v2/mic.png";
 
@@ -14,6 +15,7 @@ let identityClient = null;
 let currentName = "";
 /** @type {string|null} */
 let currentUuid = null;
+let currentSkin = null;
 /** @type {"head"|"full"} */
 let viewMode = "head";
 /** @type {number} */
@@ -50,6 +52,7 @@ function setSkinImage(img, url) {
     if (!img) {
         return;
     }
+    img.referrerPolicy = "no-referrer";
     img.onerror = () => {
         img.onerror = null;
         img.src = SKIN_FALLBACK;
@@ -95,14 +98,15 @@ function refreshLabels() {
 
 function refreshSkins() {
     const { head, bodyImg } = els();
+    if (head) setSkinHead(head, currentSkin);
     const req = ++skinRequestId;
+    if (viewMode !== "full") return;
     const name = currentName;
     const uuid = currentUuid;
     void identityClient?.resolveSkinIdentifier(name, uuid).then((key) => {
         if (req !== skinRequestId) {
             return;
         }
-        setSkinImage(head, identityClient.mcHeadsUrl(key, "avatar", 48));
         setSkinImage(bodyImg, identityClient.mcHeadsUrl(key, "body", 220));
     });
 }
@@ -116,6 +120,8 @@ function applyView(mode, opts = {}) {
     persistView(viewMode);
     const { chip, sidebar, stage } = els();
     const full = viewMode === "full";
+    if (full) refreshSkins();
+    else skinRequestId++;
     document.body.classList.toggle("skin-sidebar-open", full);
     stage?.classList.toggle("skin-sidebar-open", full);
     sidebar?.classList.toggle("is-open", full);
@@ -156,8 +162,10 @@ export function showPlayerIdentity(username, uuid) {
 export function hidePlayerIdentity() {
     currentName = "";
     currentUuid = null;
+    currentSkin = null;
     skinRequestId++;
-    const { chip, statusLabel, sidebar, stage } = els();
+    const { chip, statusLabel, sidebar, stage, bodyImg } = els();
+    if (bodyImg) bodyImg.removeAttribute("src");
     if (chip) {
         chip.hidden = true;
         chip.classList.add("dev-hidden");
@@ -188,6 +196,11 @@ export function setPlayerIdentityUuid(uuid) {
 
 export function initPlayerIdentity(client) {
     identityClient = client;
+    client.registerEvent(client.Event.SELF_SKIN, (skin) => {
+        currentSkin = skin;
+        const { head } = els();
+        if (head) setSkinHead(head, currentSkin);
+    }, true);
     viewMode = readStoredView();
     const { chip, closeBtn } = els();
     chip?.addEventListener("click", () => {

@@ -2,6 +2,7 @@ package io.github.theodoremeyer.simplevoicegeyser.spigotmc.impl.sender;
 
 import io.github.theodoremeyer.simplevoicegeyser.core.SvgCore;
 import io.github.theodoremeyer.simplevoicegeyser.core.api.sender.SvgPlayer;
+import io.github.theodoremeyer.simplevoicegeyser.core.server.packets.VoicePlayersBroadcaster;
 import io.github.theodoremeyer.simplevoicegeyser.spigotmc.SvgPlugin;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
@@ -21,7 +22,10 @@ public class BukkitPlayer extends SvgPlayer {
 
     private final Player player;
     private final AtomicReference<Double> cachedLookYaw = new AtomicReference<>();
+    private final AtomicReference<PositionSnapshot> cachedPosition = new AtomicReference<>();
+    private int spatialUpdates;
     private final EntityThreadAccess.Cancellable spatialTask = new EntityThreadAccess.Cancellable();
+    private final EntityThreadAccess.Cancellable skinTask = new EntityThreadAccess.Cancellable();
 
     public BukkitPlayer(Player player) {
         this.player = player;
@@ -37,6 +41,8 @@ public class BukkitPlayer extends SvgPlayer {
         }
         cancelSpatialCache();
         refreshSpatialCacheOnCurrentThread();
+        refreshSkin();
+        skinTask.set(EntityThreadAccess.runAtFixedRate(player, plugin, this::refreshSkin, 100L, 100L));
         spatialTask.set(EntityThreadAccess.runAtFixedRate(
                 player,
                 plugin,
@@ -51,7 +57,9 @@ public class BukkitPlayer extends SvgPlayer {
      */
     public void cancelSpatialCache() {
         spatialTask.cancel();
+        skinTask.cancel();
         cachedLookYaw.set(null);
+        cachedPosition.set(null);
     }
 
     @Override
@@ -107,12 +115,29 @@ public class BukkitPlayer extends SvgPlayer {
         return cachedLookYaw.get();
     }
 
+    @Override
+    public PositionSnapshot getCachedPosition() {
+        return cachedPosition.get();
+    }
+
     private void refreshSpatialCacheOnCurrentThread() {
         if (!player.isOnline()) {
             cachedLookYaw.set(null);
+            cachedPosition.set(null);
             return;
         }
-        cachedLookYaw.set((double) player.getLocation().getYaw());
+        var location = player.getLocation();
+        cachedLookYaw.set((double) location.getYaw());
+        cachedPosition.set(new PositionSnapshot(location.getWorld().getUID().toString(), location.getX(), location.getY(), location.getZ()));
+        if (++spatialUpdates >= 10) {
+            spatialUpdates = 0;
+            VoicePlayersBroadcaster.refreshNearby(this);
+        }
+    }
+
+    private void refreshSkin() {
+        var url = player.getPlayerProfile().getTextures().getSkin();
+        updateSkin(url == null ? null : url.toExternalForm());
     }
 
     private Plugin plugin() {

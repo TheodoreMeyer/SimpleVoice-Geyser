@@ -32,6 +32,9 @@ export class SvgAudio {
         this.muted = false;
         this.micActiveUntil = 0;
         this.micTransmissionEnabled = false;
+        this.onMicActivity = null;
+        this.micActivityTimer = null;
+        this.micSpeaking = false;
         this.isPttActive = () => true;
         this.getTransmitMode = () => "voice";
 
@@ -149,6 +152,17 @@ export class SvgAudio {
 
     setMicTransmissionEnabled(enabled) {
         this.micTransmissionEnabled = enabled;
+        if (!enabled) this.#setMicSpeaking(false);
+    }
+
+    #setMicSpeaking(speaking) {
+        if (this.micActivityTimer) clearTimeout(this.micActivityTimer);
+        this.micActivityTimer = null;
+        if (speaking) this.micActivityTimer = setTimeout(() => this.#setMicSpeaking(false), 280);
+        if (this.micSpeaking !== speaking) {
+            this.micSpeaking = speaking;
+            this.onMicActivity?.(speaking);
+        }
     }
 
     setTransmitModeProvider(fn) {
@@ -294,7 +308,10 @@ export class SvgAudio {
         }
 
         if (this.micTransmissionEnabled && this.shouldSendPacket(mode, speech, pttActive)) {
+            this.#setMicSpeaking(true);
             this.micHandler?.({samples, speech, timestamp});
+        } else if (!this.micTransmissionEnabled || (mode === "ptt" && !pttActive) || this.muted) {
+            this.#setMicSpeaking(false);
         }
     }
 
@@ -307,6 +324,7 @@ export class SvgAudio {
     }
 
     stopMic() {
+        this.#setMicSpeaking(false);
         this.micGeneration++;
         this.micStartPromise = null;
         if (this.micNode) {
@@ -338,6 +356,7 @@ export class SvgAudio {
 
     toggleMute() {
         this.muted = !this.muted;
+        if (this.muted && this.getTransmitMode() !== "ptt") this.#setMicSpeaking(false);
         return this.muted;
     }
 

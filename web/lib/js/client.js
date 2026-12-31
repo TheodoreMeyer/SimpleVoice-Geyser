@@ -447,6 +447,10 @@ export class SvgClient {
         this.webSocketController.addEventListener("voicePlayers", (data) => {
             this.#emitHost(Event.VOICE_PLAYERS, data);
         }, true);
+        this.webSocketController.addEventListener("selfSkin", (skin) => {
+            this.#emitHost(Event.SELF_SKIN, skin);
+        }, true);
+        this.audioController.onMicActivity = (speaking) => this.#emitHost(Event.LOCAL_SPEAKING_CHANGE, speaking);
         this.webSocketController.addEventListener("groups", (data) => {
             this.#emitHost(Event.GROUPS, data);
         }, true);

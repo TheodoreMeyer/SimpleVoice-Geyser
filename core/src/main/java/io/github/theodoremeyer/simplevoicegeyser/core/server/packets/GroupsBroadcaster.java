@@ -109,17 +109,25 @@ public final class GroupsBroadcaster {
             }
             UUID self = player != null ? player.getUniqueId() : null;
             for (SvgPlayer member : manager.getMembers(current)) {
-                JSONObject entry = new JSONObject();
-                entry.put("uuid", member.getUniqueId().toString());
-                entry.put("name", member.getName());
-                entry.put("self", self != null && self.equals(member.getUniqueId()));
-                members.put(entry);
+                members.put(memberEntry(member, self));
             }
         }
         packet.put("members", members);
         packet.put("currentType", currentType != null ? currentType : JSONObject.NULL);
         packet.put("currentHasPassword", currentHasPassword);
         return packet;
+    }
+
+    static JSONObject memberEntry(SvgPlayer member, UUID self) {
+        JSONObject entry = new JSONObject();
+        entry.put("uuid", member.getUniqueId().toString());
+        entry.put("name", member.getName());
+        String skin = member.getSkin();
+        if (skin != null) {
+            entry.put("skin", skin);
+        }
+        entry.put("self", self != null && self.equals(member.getUniqueId()));
+        return entry;
     }
 
     private static String typeName(Group group) {

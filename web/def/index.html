@@ -109,7 +109,7 @@
                         <div class="flexSpacer"></div>
                         <div class="statusLabel" data-svg="form.status" svg-lang="joinWait">Waiting to join...</div>
                         <button type="button" class="playerIdentityChip" id="playerIdentityChip" hidden aria-expanded="false" aria-controls="playerSkinSidebar" title="Toggle full skin">
-                            <img class="playerIdentityHead" id="playerIdentityHead" alt="" width="28" height="28" decoding="async">
+                            <span class="skinHead playerIdentityHead" id="playerIdentityHead" aria-hidden="true"></span>
                             <span class="playerIdentityChipText">
                                 <span class="playerIdentityChipPrefix" id="playerIdentityChipPrefix">Connected as</span>
                                 <span class="playerIdentityChipName" id="playerIdentityChipName"></span>
@@ -151,6 +151,10 @@
                                     <span class="svcSlidersIcon" aria-hidden="true"></span>
                                 </button>
                             </div>
+                            <section class="svcSpeakers" id="svcSpeakers" hidden>
+                                <h3 class="mcTextStyle2" svg-lang="nearbySpeakersLabel">Nearby players and speakers</h3>
+                                <ul id="svcSpeakersList" role="list"></ul>
+                            </section>
                             <div class="svcHubPtt flexRowContainer fullWidth flexColumnWhenMobile" data-svg="ptt.controls">
                                 <div class="mcButtonStyle fullWidthWhenMobile">
                                     <button class="mcButtonStyleInner mcTextStyle2" type="button" data-svg="ptt.button" svg-lang="pushToTalkBtnText"></button>
@@ -291,6 +295,10 @@
                     <div class="svcScreen" data-screen="group-menu" aria-hidden="true">
                         <div class="svcPanel">
                             <h2 class="svcPanelTitle" data-svg="ui.group-menu-title">Group</h2>
+                            <section class="svcSpeakers" id="svcGroupSpeakers" hidden>
+                                <h3 class="mcTextStyle2" svg-lang="nearbySpeakersLabel">Nearby players and speakers</h3>
+                                <ul id="svcGroupSpeakersList" role="list"></ul>
+                            </section>
                             <div class="svcListArea svcGroupMembersList" data-svg="ui.group-menu-members"></div>
                             <div class="flexDivider"></div>
                             <button type="button" class="svcFullBtn mcButtonStyleInner mcTextStyle2" data-svg="ui.groups-leave" svg-lang="leaveGroupBtn">Leave Group</button>

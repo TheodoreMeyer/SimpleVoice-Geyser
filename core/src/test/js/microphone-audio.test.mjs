@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import {SvgAudio} from "../../../../web/lib/js/audio/audio.js";
 import {SvgWebSocket} from "../../../../web/lib/js/websocket.js";
+import {getVolumeRows, isSpeaking} from "../../../../web/lib/js/audio/receive-volumes.js";
 import {
     isBackendTransferStatus,
     isMicFrameFresh,
@@ -67,7 +68,7 @@ async function opusFixture(t) {
         for (let i = 0; i < 50 && Socket.latest === previous; i++) await Promise.resolve();
         assert.notEqual(Socket.latest, previous);
     };
-    globalThis.window = {location: {href: "https://localhost/"}, isSecureContext: true};
+    globalThis.window = {location: {href: "https://localhost/"}, isSecureContext: true, setTimeout};
     globalThis.location = {protocol: "https:"};
     globalThis.AudioEncoder = Encoder;
     globalThis.AudioData = class { constructor(data) { Object.assign(this, data); } close() {} };
@@ -76,6 +77,7 @@ async function opusFixture(t) {
         setMicTransmissionEnabled: enabled => { txEnabled = enabled; },
         getAudioRuntime: () => ({sampleRate: 48000, workletSupported: true}),
         getAudioContextTimeUs: () => clock,
+        playAudio() {},
         resetAudioState() { txEnabled = false; }
     };
     const client = new SvgWebSocket(controller);
@@ -133,6 +135,48 @@ async function opusFixture(t) {
         packets: () => Socket.latest.sent.filter(value => typeof value !== "string")
     };
 }
+
+test("roster snapshots preserve the array event and replace local and remote skins", async t => {
+    const f = await opusFixture(t);
+    const rosters = [];
+    const selfSkins = [];
+    f.client.addEventListener("voicePlayers", players => rosters.push(players));
+    f.client.addEventListener("selfSkin", skin => selfSkins.push(skin));
+    const players = [{uuid: "player-one", name: "Player", skin: "AB12"}];
+    await f.message({type: "voice_players", players, selfSkin: "CC22"});
+    assert.deepEqual(rosters.at(-1), players);
+    assert.equal(selfSkins.at(-1), "cc22");
+    assert.equal(getVolumeRows().find(row => row.uuid === "player-one").skin, "ab12");
+    await f.message({type: "voice_players", players: [{uuid: "player-one", name: "Player"}]});
+    assert.equal(selfSkins.at(-1), null);
+    assert.equal(getVolumeRows().find(row => row.uuid === "player-one").skin, null);
+    await f.message({type: "voice_players", players: [], selfSkin: "https://example.com"});
+    assert.equal(selfSkins.at(-1), null);
+    await f.message({type: "voice_players", players, selfSkin: "cc22"});
+    await f.message({type: "status", message: "Changing server"});
+    assert.equal(selfSkins.at(-1), null);
+    assert.equal(getVolumeRows().find(row => row.uuid === "player-one")?.skin, undefined);
+});
+
+test("framed sender metadata reaches the speaking state", async t => {
+    const f = await opusFixture(t);
+    const uuid = "00112233-4455-6677-8899-aabbccddeeff";
+    await f.message({type: "voice_players", players: [{uuid, name: "Player", nearby: true}]});
+    assert.equal(getVolumeRows().find(row => row.uuid === uuid).nearby, true);
+    const frame = new ArrayBuffer(36);
+    const bytes = new Uint8Array(frame);
+    bytes.set([0x53, 0x56, 2, 8]);
+    const view = new DataView(frame);
+    view.setUint16(12, 48000, true);
+    view.setUint8(14, 1);
+    view.setUint8(15, 1);
+    bytes.set(uuid.replaceAll("-", "").match(/../g).map(hex => parseInt(hex, 16)), 20);
+    f.socket.onmessage({data: frame});
+    for (let i = 0; i < 10 && !isSpeaking(uuid); i++) await Promise.resolve();
+    assert.equal(isSpeaking(uuid), true);
+    await f.message({type: "voice_players", players: [{uuid, name: "Player"}]});
+    assert.equal(getVolumeRows().find(row => row.uuid === uuid).nearby, false);
+});
 
 test("automatic reconnect waits for capabilities acknowledgement before resuming Opus packets", async t => {
             const f = await opusFixture(t);
@@ -452,6 +496,26 @@ function captureFixture(t) {
     const holdPermission = () => { const pending = deferred(); queue.push(pending); return pending; };
     return {audio, nodes, sources, streams, requests, newStream, holdPermission};
 }
+
+test("local speaking follows the microphone send gate and clears on disable", async t => {
+    const {audio, nodes} = captureFixture(t);
+    const changes = [];
+    audio.onMicActivity = value => changes.push(value);
+    audio.onMicData(() => {});
+    await audio.startMic();
+    const frame = speech => nodes[0].port.onmessage({data: {samples: new Float32Array(960), speech, timestamp: 0}});
+    frame(true);
+    assert.deepEqual(changes, []);
+    audio.setMicTransmissionEnabled(true);
+    frame(true);
+    assert.deepEqual(changes, [true]);
+    audio.setMicTransmissionEnabled(false);
+    assert.deepEqual(changes, [true, false]);
+    audio.setMicTransmissionEnabled(true);
+    audio.toggleMute();
+    frame(true);
+    assert.deepEqual(changes, [true, false]);
+});
 
 test("repeated connected notifications reuse capture and send one frame per interval", async t => {
     const {audio, nodes, requests} = captureFixture(t);
