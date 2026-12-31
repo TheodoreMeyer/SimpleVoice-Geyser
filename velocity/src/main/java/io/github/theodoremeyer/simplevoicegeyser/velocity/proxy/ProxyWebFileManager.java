@@ -2,14 +2,12 @@ package io.github.theodoremeyer.simplevoicegeyser.velocity.proxy;
 
 import org.slf4j.Logger;
 
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.*;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.security.CodeSource;
 import java.security.MessageDigest;
 import java.util.Enumeration;
@@ -17,6 +15,7 @@ import java.util.HexFormat;
 import java.util.Properties;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
+
 /**
  * Extracts bundled {@code /web} assets to the Velocity data folder so operators
  * can customize the proxy-hosted site the same way backends do.
@@ -72,17 +71,15 @@ public final class ProxyWebFileManager {
         if (cleaned.startsWith("/")) {
             cleaned = cleaned.substring(1);
         }
-        if (cleaned.contains("..") || cleaned.contains("\\")) {
-            return null;
-        }
 
-        File local = new File(webDirectory, cleaned);
-        if (local.exists() && local.isFile()) {
-            try {
-                return new FileInputStream(local);
-            } catch (IOException ignored) {
-                // fall through to jar
+        try {
+            Path target = resolveSafePath(cleaned);
+
+            if (Files.isRegularFile(target)) {
+                return Files.newInputStream(target);
             }
+        } catch (IOException e) {
+            return null;
         }
         return ProxyWebFileManager.class.getResourceAsStream("/" + RESOURCE_ROOT + cleaned);
     }
@@ -117,10 +114,19 @@ public final class ProxyWebFileManager {
                     if (relative.isEmpty()) {
                         continue;
                     }
-                    try (InputStream in = jar.getInputStream(entry)) {
-                        extractOne(relative, in.readAllBytes());
+
+                    try {
+                        resolveSafePath(relative);
+
+                        try (InputStream in = jar.getInputStream(entry)) {
+                            extractOne(relative, in.readAllBytes());
+                        }
+
+                        count++;
+                    } catch (IOException e) {
+                        logger.warn("[Proxy] Skipping unsafe or invalid web asset '{}': {}",
+                                name, e.getMessage());
                     }
-                    count++;
                 }
             }
             return count;
@@ -131,7 +137,7 @@ public final class ProxyWebFileManager {
     }
 
     private void extractOne(String relativePath, byte[] bundledData) throws IOException {
-        File target = new File(webDirectory, relativePath);
+        File target = resolveSafePath(relativePath).toFile();
         String bundledHash = sha256(bundledData);
         String previousHash = hashes.getProperty(relativePath, "");
 
@@ -156,6 +162,37 @@ public final class ProxyWebFileManager {
         hashes.setProperty(relativePath, bundledHash);
         if (ENTRY_HTML.equals(relativePath)) {
             syncEmbeddedBuildId(target);
+        }
+    }
+
+    private Path resolveSafePath(String relativePath) throws IOException {
+        try {
+            Path root = webDirectory.toPath()
+                    .toAbsolutePath()
+                    .normalize();
+
+            Path relative = Path.of(relativePath);
+
+            if (relative.isAbsolute()) {
+                throw new IOException("Absolute paths are not allowed");
+            }
+
+            for (Path component : relative) {
+                if (component.toString().equals(".")
+                        || component.toString().equals("..")) {
+                    throw new IOException("Path traversal detected: " + relativePath);
+                }
+            }
+
+            Path target = root.resolve(relative).normalize();
+
+            if (!target.startsWith(root) || target.equals(root)) {
+                throw new IOException("Path traversal detected: " + relativePath);
+            }
+
+            return target;
+        } catch (InvalidPathException e) {
+            throw new IOException("Invalid asset path: " + relativePath, e);
         }
     }
 
