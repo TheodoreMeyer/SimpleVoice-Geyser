@@ -51,7 +51,7 @@ import java.util.concurrent.ScheduledExecutorService;
         name = "SimpleVoice-Geyser",
         description = "Proxy frontend for Simple Voice Geyser.",
         authors = {"TheodoreMeyer", "Pbarrera813"},
-        version = "0.1.5",
+        version = "0.2.0",
         url = "https://modrinth.com/plugin/simplevoice-geyser",
         dependencies = {
                 @Dependency(id = "geyser", optional = true)

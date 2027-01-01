@@ -27,7 +27,7 @@
     "default-language": "en",
     "server-name": "Simple Voice Chat",
     "tagline": "",
-    "default-theme": "light",
+    "default-theme": "light"
   },
   "ssl": {
     "type": "none",
