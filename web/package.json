@@ -1,0 +1,10 @@
+{
+  "name": "simplevoice-geyser-web",
+  "private": true,
+  "scripts": {
+    "build:lib": "node bundle-lib.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

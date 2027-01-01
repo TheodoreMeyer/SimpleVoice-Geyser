@@ -1,5 +1,6 @@
 package io.github.theodoremeyer.simplevoicegeyser.velocity.proxy;
 
+import io.github.theodoremeyer.simplevoicegeyser.common.auth.LoginSubprotocol;
 import org.eclipse.jetty.websocket.api.Session;
 import org.slf4j.Logger;
 
@@ -11,6 +12,7 @@ import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 /**
  * Bridges a browser WebSocket session to the WebSocket of a SimpleVoice-Geyser
@@ -24,11 +26,12 @@ public final class BackendRelay {
     private static final int MAX_MESSAGE_SIZE = 1024 * 1024;
     private final Session clientSession;
     private final Logger logger;
+    private final Consumer<String> onBackendText;
     private static final HttpClient HTTP_CLIENT = HttpClient.newHttpClient();
     private final AtomicLong connectionIdCounter = new AtomicLong();
     private volatile WebSocket backendSocket;
     private volatile long currentConnectionId;
-    private volatile String joinPayload;
+    private volatile String ticket;
     private volatile String capabilitiesPayload;
 
     /** One chain for every outbound frame: java.net.http permits only one pending send. */
@@ -43,26 +46,39 @@ public final class BackendRelay {
      * @param logger        logger used for diagnostics
      */
     public BackendRelay(Session clientSession, Logger logger) {
-        this.clientSession = clientSession;
-        this.logger = logger;
+        this(clientSession, logger, null);
     }
 
     /**
-     * Open a WebSocket connection to a backend and forward the join payload to it.
+     * Create a relay for the given browser session with a backend text hook.
+     *
+     * @param clientSession the browser WebSocket session to serve
+     * @param logger        logger used for diagnostics
+     * @param onBackendText optional callback for complete backend text frames (before/alongside client forward)
+     */
+    public BackendRelay(Session clientSession, Logger logger, Consumer<String> onBackendText) {
+        this.clientSession = clientSession;
+        this.logger = logger;
+        this.onBackendText = onBackendText;
+    }
+
+    /**
+     * Open a WebSocket connection to a backend, presenting the login ticket in the subprotocol list.
      * Any previous connection is invalidated; its socket is closed if it completes later.
      *
-     * @param backendUrl  WebSocket URL of the backend to connect to
-     * @param joinPayload JSON join message sent to the backend once connected, or {@code null}
+     * @param backendUrl WebSocket URL of the backend to connect to
+     * @param ticket     single-use login ticket for this connection
      */
-    public void connect(String backendUrl, String joinPayload) {
+    public void connect(String backendUrl, String ticket) {
         long id;
         synchronized (this) {
-            this.joinPayload = joinPayload;
+            this.ticket = ticket;
             id = connectionIdCounter.incrementAndGet();
             currentConnectionId = id;
         }
         HTTP_CLIENT.newWebSocketBuilder()
                     .connectTimeout(CONNECT_TIMEOUT)
+                    .subprotocols(LoginSubprotocol.LABEL, ticket)
                     .buildAsync(URI.create(backendUrl), new Listener(id))
                     .whenComplete((socket, error) -> {
                         synchronized (BackendRelay.this) {
@@ -71,7 +87,11 @@ public final class BackendRelay {
                                 return;
                             }
                             if (error != null) {
-                                logger.error("Failed to connect backend relay to {}", backendUrl, error);
+                                logger.error(
+                                        "[Proxy] Backend relay connect failed to {} — closing browser: {}",
+                                        backendUrl,
+                                        error.toString()
+                                );
                                 closeBackend(1011, "backend_connect_failed");
                                 closeClient(1011, "backend_connect_failed");
                                 return;
@@ -85,7 +105,6 @@ public final class BackendRelay {
                                     logger.debug("Failed to close previous backend websocket cleanly", e);
                                 }
                             }
-                            if (joinPayload != null && !joinPayload.isBlank()) sendText(socket, joinPayload, id);
                             if (capabilitiesPayload != null && !capabilitiesPayload.isBlank()) sendText(socket, capabilitiesPayload, id);
                         }
                     });
@@ -93,12 +112,12 @@ public final class BackendRelay {
 
     /**
      * Switch to a different backend without closing the browser session.
-     * Re-sends the stored join and capability payloads on the new connection.
+     * Presents the current ticket and re-sends the stored capabilities payload on the new connection.
      *
      * @param newBackendUrl WebSocket URL of the backend to switch to
      */
     public synchronized void reconnect(String newBackendUrl) {
-        connect(newBackendUrl, joinPayload);
+        connect(newBackendUrl, ticket);
     }
 
     /**
@@ -141,21 +160,21 @@ public final class BackendRelay {
         // Invalidate any in-flight connect() so a late handshake cannot
         // assign backendSocket / send join after the browser session is gone.
         currentConnectionId = connectionIdCounter.incrementAndGet();
-        joinPayload = null;
+        ticket = null;
         capabilitiesPayload = null;
         closeBackend(code, reason);
         closeClient(code, reason);
     }
 
     /**
-     * Replace the join payload sent when (re)connecting to a backend.
+     * Replace the ticket presented when (re)connecting to a backend.
      *
-     * @param payload new JSON join payload, or {@code null} to clear it
+     * @param newTicket fresh single-use ticket
      */
-    public void updateJoinPayload(String payload) { joinPayload = payload; }
+    public void updateTicket(String newTicket) { ticket = newTicket; }
 
     /**
-     * Replace the capabilities payload sent after the join payload.
+     * Replace the capabilities payload sent right after the backend connection opens.
      *
      * @param payload new JSON capabilities payload, or {@code null} to clear it
      */
@@ -192,7 +211,11 @@ public final class BackendRelay {
                         }
                     }
                     if (error != null && isCurrent(socket, connectionId)) {
-                        logger.debug("Failed to send backend {} frame", frameType, error);
+                        logger.warn(
+                                "[Proxy] Backend {} send failed — closing browser reconnectably: {}",
+                                frameType,
+                                error.toString()
+                        );
                         // Invalidate the relay so queued frames are skipped after a real send failure.
                         close(1011, "backend_send_failed");
                     }
@@ -226,7 +249,20 @@ public final class BackendRelay {
             textSize += data.length();
             if (last) {
                 String text = textBuffer.toString(); textBuffer.setLength(0); textSize = 0;
-                if (connectionId == currentConnectionId) try { clientSession.getRemote().sendString(text); } catch (Exception e) { logger.debug("Failed to forward backend text frame", e); }
+                if (connectionId == currentConnectionId) {
+                    if (onBackendText != null) {
+                        try {
+                            onBackendText.accept(text);
+                        } catch (Exception e) {
+                            logger.debug("Backend text hook failed", e);
+                        }
+                    }
+                    try {
+                        clientSession.getRemote().sendString(text);
+                    } catch (Exception e) {
+                        logger.debug("Failed to forward backend text frame", e);
+                    }
+                }
             }
             socket.request(1); return CompletableFuture.completedFuture(null);
         }
@@ -255,11 +291,30 @@ public final class BackendRelay {
             socket.request(1); return CompletableFuture.completedFuture(null);
         }
         @Override public CompletionStage<?> onClose(WebSocket socket, int code, String reason) {
-            if (connectionId == currentConnectionId) closeClient(code, reason == null ? "backend_closed" : reason);
+            if (connectionId == currentConnectionId) {
+                String closeReason = reason == null ? "backend_closed" : reason;
+                if (code == 4003 || code == 4004 || code == 4005) {
+                    logger.warn(
+                            "[Proxy] Backend closed browser with fatal-class code={} reason={}",
+                            code,
+                            closeReason
+                    );
+                } else {
+                    logger.info(
+                            "[Proxy] Backend closed relay code={} reason={}",
+                            code,
+                            closeReason
+                    );
+                }
+                closeClient(code, closeReason);
+            }
             return CompletableFuture.completedFuture(null);
         }
         @Override public void onError(WebSocket socket, Throwable error) {
-            if (connectionId == currentConnectionId) { logger.debug("Backend websocket error", error); closeClient(1011, "backend_error"); }
+            if (connectionId == currentConnectionId) {
+                logger.warn("[Proxy] Backend websocket error — closing browser: {}", error.toString());
+                closeClient(1011, "backend_error");
+            }
         }
     }
 }

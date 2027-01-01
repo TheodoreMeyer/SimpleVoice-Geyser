@@ -1,6 +1,6 @@
 {
     "id": "svg",
-    "name": "SVG",
+    "name": "SimpleVoice-Geyser",
     "version": "${plugin_version}",
     "description": "Proxy frontend for Simple Voice Geyser.",
     "authors": ["TheodoreMeyer"],

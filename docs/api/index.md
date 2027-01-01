@@ -3,27 +3,31 @@ title: API
 layout: projects
 project: simplevoicegeyser
 ---
-# API
-This plugin/addon to SVG is not planning (currently) to have a large API. Instead, developers will be expected to connect over websocket to the server, via the server's configured address.
 
-This is due to the fact I built this as a websocket-based plugin, where anyone with the correct password/information can connect with any client to the websocket.
+# SimpleVoice-Geyser API
 
-## Core
-- You can build your own implementation of SimpleVoice-Geyser for a platform using the Core Module.
-- See the [Core Module](https://github.com/TheodoreMeyer/SimpleVoice-Geyser/tree/master/core) for more information.
-- Download any jar with Core in it at [Releases](https://github.com/TheodoreMeyer/SimpleVoice-Geyser/releases).
+SimpleVoice-Geyser (SVG) is primarily a WebSocket system, rather than a traditional API with many public endpoints.
+Developers can connect their own clients when they have valid authentication information.
 
-## Websocket
-- In Progress...
-### Protocol
-- Svg follows a protocol for server ↔ client communication.
-- This can be found at [Protocol]({% project_link api/protocol %}).
-- How audio is sent to clients is in [Audio Transport]({% project_link api/audio-transport %}).
-- Svg-App client awareness is documented in the [0.1.3 release notes]({% project_link releases/0-1-3 %}).
+## Establishing a connection
 
-### To Be added
-- Connection types, so server admins can limit how you can connect.
-- More Websocket support for diverse client types (whether an app, or an HTML page that is in the server website itself, etc. myserver.com/svg).
+1. Obtain the server's configured public address and web UI path.
+2. Authenticate with `POST /auth` and receive a short-lived, one-use ticket.
+3. Open `GET /ws` as a WebSocket upgrade, offering the ticket as the second `Sec-WebSocket-Protocol` value (for example,
+   `svg` and the ticket).
+4. Exchange JSON control packets and binary audio messages with the server.
 
-# Notes:
-- Feel free to come and give feedback or even contribute to this. I am open to ideas.
+The endpoints are relative to the web UI's configured path. For a UI hosted at `/voice/`, use `/voice/auth`,
+`/voice/ws`, and `/voice/svg-web-config.json`.
+
+| Endpoint                   | Purpose                                                      |
+|----------------------------|--------------------------------------------------------------|
+| `POST /auth`               | Password or token authentication; returns a one-time ticket. |
+| `GET /ws`                  | WebSocket upgrade authenticated with the ticket subprotocol. |
+| `GET /svg-web-config.json` | Public client configuration, including auth mode.            |
+
+Reverse proxies must forward `Sec-WebSocket-Protocol` in both directions. Behind Velocity, authentication is handed off
+through the proxy using its configured shared secret.
+
+See the [Protocol Reference]({% project_link api/protocol %}) for JSON packets and [Audio Transport]({% project_link
+api/audio-transport %}) for binary audio framing.

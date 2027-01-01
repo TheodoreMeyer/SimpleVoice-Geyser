@@ -36,6 +36,11 @@ public final class PswdCommand implements SubCommand {
         return "pswd";
     }
 
+    @Override
+    public boolean enabled() {
+        return JettyWebSocket.AUTHENTICATOR.mode().password();
+    }
+
     /**
      * Execute this sub command
      * @param args args to execute with

@@ -16,6 +16,7 @@ This plugin exposes a web-based voice interface. You are responsible for securin
 - Repeated wrong passwords lock the player out for a while. You can change the limits in [Configuration]({% project_link install/config %}).
      - To get back in, the player waits for the lockout to end. On a backend server, setting a new password with `/svg pswd` also clears it.
      - On a Velocity network the lockout is held by the proxy and ends after its time.
+- Servers can use token login instead of passwords (`server.security.auth-type: token`). The player gets a one-time code in game with `/svg token new`; the browser trades it for a saved login that only stores a digest on the server, expires after a set number of days and can be revoked with `/svg token revoke`. A login code is single use, expires after 5 minutes and is long enough that it cannot be guessed. `auth-type: both` allows passwords and codes together.
 - Joining voice needs the permission `svg.vc.join`, which players have by default. Take it away to keep a player out of voice chat. See [Commands]({% project_link commands %}).
 
 ---

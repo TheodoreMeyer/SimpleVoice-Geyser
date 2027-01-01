@@ -28,7 +28,7 @@ class SvgAudioListenerTest {
         new SvgCore(new FakePlatform());
 
         try {
-            SvgAudioListener listener = new SvgAudioListener(playerUuid, proxy(Session.class), api.proxy(), null);
+            SvgAudioListener listener = new SvgAudioListener(playerUuid, proxy(Session.class), api.proxy());
 
             assertTrue(listener.registerListener());
             listener.unRegister();

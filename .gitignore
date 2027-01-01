@@ -2,9 +2,12 @@ build/
 .idea/
 .vscode/
 .gradle/
+web/node_modules/
+
 gradlew
 gradlew.bat
 run/
 .DS_Store
-bin/
 .fake
+# Local Velocity PR #61 worktree (keep separate from Folia/#105)
+velocity-pr61/

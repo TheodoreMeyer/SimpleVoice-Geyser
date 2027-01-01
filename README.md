@@ -14,12 +14,17 @@
     <img src="https://purpurmc.org/docs/images/purpur-small.png" height="22"/>
     <img src="https://img.shields.io/badge/Purpur-1.20.1–26.3-7c3aed"/>
   </a>
+- <a href="https://papermc.io/software/folia">
+    <img src="https://img.shields.io/badge/Folia-1.21.x–26.3-00a86b"/>
+  </a>
 - <a href="https://fabricmc.net/">
     <img src="https://fabricmc.net/assets/logo.png" height="22"/>
     <img src="https://img.shields.io/badge/Fabric-26.1%2B-1f2937"/>
   </a>
 
 A Geyser Extension to allow Bedrock Clients to connect with Simple voice Chat.
+
+Discord Support: [https://discord.gg/JAaErFqpyw](https://discord.gg/JAaErFqpyw)
 
 ## What can the Plugin/extension do?
 - Allow Bedrock Players to voice chat with Java Players through a web page or the [Svg-App](https://github.com/TheodoreMeyer/Svg-App) for Android.
@@ -45,7 +50,8 @@ A Geyser Extension to allow Bedrock Clients to connect with Simple voice Chat.
 - More Web browser support.
 
 ## Suggestions?
-Reach out through issues!
+
+Reach out through issues or discord!
 
 ## Dependencies used
 - [Geysermc.org](https://geysermc.org)
